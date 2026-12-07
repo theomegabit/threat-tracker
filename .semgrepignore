@@ -1,0 +1,4 @@
+# Paths Semgrep must not scan: vendored dependencies and build output.
+web/node_modules/
+web/dist/
+bin/

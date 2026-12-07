@@ -1,0 +1,31 @@
+# ThreatTracker: things that are never committed.
+# Runtime state, build output and anything that could hold a secret.
+
+# Runtime dirs and files, at the repo root only (design §4.7, §9).
+# The leading slash anchors them, so nested paths that merely share a name
+# (internal/secrets/, internal/run/, docs/backups/, a src/bin/ dir) stay tracked.
+/secrets/
+/run/
+/backups/
+/bin/
+/config/threattracker.yaml
+/config/.history/
+
+# Environment files anywhere, except the committed example.
+.env*
+!.env.example
+
+# Front-end dependencies and build output
+web/dist/
+web/node_modules/
+
+# OS and editor noise
+.DS_Store
+
+# Logs
+*.log
+
+# Coverage and scan output
+coverage/
+sbom*.json
+trivy*.json

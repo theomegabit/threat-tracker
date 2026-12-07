@@ -1,0 +1,34 @@
+# Build context exclusions. Keeps the context small and stops VCS history,
+# local runtime state and secrets from ever reaching an image layer.
+# Front-end and binary build output is produced inside the image, never copied in.
+
+# VCS, CI and editor state
+.git
+.gitignore
+.github/
+**/.DS_Store
+
+# Build output, rebuilt inside the image
+bin/
+web/dist/
+web/node_modules/
+
+# Runtime state and secrets -- never baked into an image
+secrets/
+run/
+backups/
+.env
+.env.*
+config/threattracker.yaml
+config/.history/
+
+# Documentation is not read at build or run time
+*.md
+**/*.md
+
+# Logs and local scan output
+*.log
+**/*.log
+coverage/
+sbom*.json
+trivy*.json

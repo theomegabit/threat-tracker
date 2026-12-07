@@ -1,0 +1,164 @@
+// Package cli implements the threattracker command line: subcommand dispatch,
+// the embedded web server and the container health check.
+package cli
+
+import (
+	"fmt"
+	"io"
+	"log/slog"
+	"strings"
+)
+
+const (
+	// DefaultListen is the address the web server binds when TT_LISTEN is unset.
+	DefaultListen = ":8443"
+	// listenEnv overrides the web server listen address.
+	listenEnv = "TT_LISTEN"
+)
+
+const usage = `usage: threattracker <command> [arguments]
+
+commands:
+  web                  serve the web UI and API on TT_LISTEN (default ` + DefaultListen + `)
+  worker               run the background worker (not implemented yet)
+  migrate              apply database migrations (not implemented yet)
+  healthcheck          request http://127.0.0.1:<port>/healthz and exit 0 on 200
+  config validate      validate the configuration file (not implemented yet)
+  config show          print the effective configuration (not implemented yet)
+  config env           print the resolved environment settings (not implemented yet)
+  config refs          list the secret references the configuration uses (not implemented yet)
+  secret seal          seal a value read from stdin (not implemented yet)
+  secret rotate-key    rotate the value sealing key (not implemented yet)
+  version              print the version
+
+environment:
+  TT_LISTEN            listen address for web and healthcheck (default ` + DefaultListen + `)
+
+Run "threattracker <command> -h" for details on a command.
+`
+
+// command is one threattracker subcommand: its full command path (one word, or
+// "group sub" for two-word commands), the one-line description printed by
+// "threattracker <command> -h", and, for a command group, its subcommands.
+type command struct {
+	name  string
+	brief string
+	subs  []string
+}
+
+// commands lists every command in usage order; a group precedes its members.
+var commands = []command{
+	{"web", "serve the web UI and API on TT_LISTEN (default " + DefaultListen + ")", nil},
+	{"worker", "run the background worker (not implemented yet, P1)", nil},
+	{"migrate", "apply database migrations (not implemented yet, P1)", nil},
+	{"healthcheck", "request http://127.0.0.1:<port>/healthz and exit 0 on 200", nil},
+	{"config", "inspect and validate the configuration", []string{"validate", "show", "env", "refs"}},
+	{"config validate", "validate the configuration file (not implemented yet, P1)", nil},
+	{"config show", "print the effective configuration (not implemented yet, P1)", nil},
+	{"config env", "print the resolved environment settings (not implemented yet, P1)", nil},
+	{"config refs", "list the secret references the configuration uses (not implemented yet, P1)", nil},
+	{"secret", "seal secret values and manage the sealing key", []string{"seal", "rotate-key"}},
+	{"secret seal", "seal a value read from stdin (not implemented yet, P1)", nil},
+	{"secret rotate-key", "rotate the value sealing key (not implemented yet, P1)", nil},
+	{"version", "print the version", nil},
+}
+
+// lookup returns the command whose full path is name.
+func lookup(name string) (command, bool) {
+	for _, cmd := range commands {
+		if cmd.name == name {
+			return cmd, true
+		}
+	}
+	return command{}, false
+}
+
+// Run dispatches args and returns the process exit code.
+func Run(args []string, version string, stdout, stderr io.Writer) int {
+	logger := slog.New(slog.NewJSONHandler(stderr, nil))
+
+	if len(args) == 0 {
+		writeString(stderr, usage)
+		return 2
+	}
+
+	// A top-level help request succeeds; no arguments at all does not.
+	if args[0] == "help" || isHelp(args[0]) {
+		writeString(stdout, usage)
+		return 0
+	}
+
+	cmd, known := lookup(args[0])
+	if !known {
+		writef(stderr, "threattracker: unknown command %q\n\n", args[0])
+		writeString(stderr, usage)
+		return 2
+	}
+
+	rest := args[1:]
+	if len(cmd.subs) > 0 {
+		if len(rest) == 0 {
+			writef(stderr, "threattracker: %s needs a subcommand: %s\n\n", cmd.name, strings.Join(cmd.subs, ", "))
+			writeString(stderr, usage)
+			return 2
+		}
+		if isHelp(rest[0]) {
+			writef(stdout, "%s: %s\n", cmd.name, cmd.brief)
+			return 0
+		}
+		sub, found := lookup(cmd.name + " " + rest[0])
+		if !found || len(sub.subs) > 0 {
+			writef(stderr, "threattracker: unknown %s subcommand %q (want %s)\n\n",
+				cmd.name, rest[0], strings.Join(cmd.subs, ", "))
+			writeString(stderr, usage)
+			return 2
+		}
+		cmd, rest = sub, rest[1:]
+	}
+
+	if len(rest) > 0 && isHelp(rest[0]) {
+		writef(stdout, "%s: %s\n", cmd.name, cmd.brief)
+		return 0
+	}
+	if len(rest) > 0 {
+		writef(stderr, "threattracker: %s: unexpected argument %q\n\n", cmd.name, rest[0])
+		writeString(stderr, usage)
+		return 2
+	}
+
+	switch cmd.name {
+	case "version":
+		writef(stdout, "threattracker %s\n", version)
+		return 0
+	case "web":
+		return runWeb(logger)
+	case "healthcheck":
+		return runHealthcheck(stderr)
+	default:
+		return notImplemented(stderr, cmd.name)
+	}
+}
+
+// isHelp reports whether arg is a help flag.
+func isHelp(arg string) bool {
+	return arg == "-h" || arg == "--help"
+}
+
+// notImplemented reports a P0 stub and returns the usage exit code.
+func notImplemented(stderr io.Writer, name string) int {
+	writef(stderr, "%s: not implemented yet (P1)\n", name)
+	return 2
+}
+
+// writeString writes s to w and drops the error: a failed write to the
+// process's own stdout or stderr cannot be recovered from or reported anywhere,
+// so the error is discarded in this one place instead of at every call site.
+func writeString(w io.Writer, s string) {
+	_, _ = io.WriteString(w, s)
+}
+
+// writef formats its arguments into w and drops the write error for the same
+// reason as writeString.
+func writef(w io.Writer, format string, args ...any) {
+	_, _ = fmt.Fprintf(w, format, args...)
+}
