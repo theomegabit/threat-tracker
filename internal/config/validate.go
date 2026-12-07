@@ -1,0 +1,677 @@
+package config
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+
+	"github.com/santhosh-tekuri/jsonschema/v6"
+	"github.com/santhosh-tekuri/jsonschema/v6/kind"
+	"gopkg.in/yaml.v3"
+)
+
+// Issue is one validation problem: its YAML path, the line number when it is
+// known (0 otherwise), its severity, and a message.
+//
+// Severity is "error" (the default) or "warning". A warning — for example
+// binding to 0.0.0.0 — is shown to the user but does not make validation
+// fail; HasErrors reports whether any error is present.
+type Issue struct {
+	Path     string `json:"path"`
+	Line     int    `json:"line"`
+	Severity string `json:"severity"`
+	Message  string `json:"message"`
+}
+
+// HasErrors reports whether issues contains at least one error. Warnings
+// (Severity "warning") alone do not count; the zero value "" counts as an
+// error, matching the default severity.
+func HasErrors(issues []Issue) bool {
+	for _, i := range issues {
+		if i.Severity != "warning" {
+			return true
+		}
+	}
+	return false
+}
+
+// idPattern is the required shape of a source, integration, tab or widget id.
+const idPattern = `^[a-z0-9][a-z0-9-]{0,62}$`
+
+var idRe = regexp.MustCompile(idPattern)
+
+var (
+	schemaOnce     sync.Once
+	errSchema      error
+	compiledSchema *jsonschema.Schema
+)
+
+// Validate checks raw against the JSON Schema and the semantic rules and
+// returns every problem found. c should be the result of Parse(raw). When raw
+// cannot be parsed (for example it contains an unknown key), pass Default() so
+// the schema pass still reports the problem.
+func Validate(c *Config, raw []byte) []Issue {
+	lines := lineMap(raw)
+
+	// Semantic issues first so schema issues that repeat the same problem at
+	// the same path can be dropped in favour of the clearer semantic message.
+	sem := semanticIssues(c)
+	covered := map[string]bool{}
+	for _, i := range sem {
+		covered[i.Path] = true
+	}
+
+	var issues []Issue
+	issues = append(issues, schemaIssues(raw, c, covered)...)
+	issues = append(issues, sem...)
+
+	for i := range issues {
+		if issues[i].Severity == "" {
+			issues[i].Severity = "error"
+		}
+		if issues[i].Line == 0 {
+			issues[i].Line = issueLine(lines, issues[i].Path)
+		}
+	}
+
+	return issues
+}
+
+// issueLine returns the line of path, or of the nearest existing parent when
+// path itself has no line (for example a missing key such as sources[3].url
+// that is absent from the file), or 0 when no ancestor matches either.
+func issueLine(lines map[string]int, path string) int {
+	for p := path; p != ""; p = parentPath(p) {
+		if n := lines[p]; n != 0 {
+			return n
+		}
+	}
+	return 0
+}
+
+// parentPath drops the last segment of a YAML path: "sources[3].url" becomes
+// "sources[3]", "sources[3]" becomes "sources", and a path with no parent
+// becomes "".
+func parentPath(p string) string {
+	if strings.HasSuffix(p, "]") {
+		if i := strings.LastIndexByte(p, '['); i >= 0 {
+			return p[:i]
+		}
+	}
+	if i := strings.LastIndexByte(p, '.'); i >= 0 {
+		return p[:i]
+	}
+	return ""
+}
+
+// compiled returns the compiled config schema, building it once.
+func compiled() (*jsonschema.Schema, error) {
+	schemaOnce.Do(func() {
+		b, err := Schema()
+		if err != nil {
+			errSchema = err
+			return
+		}
+		var doc any
+		if err := json.Unmarshal(b, &doc); err != nil {
+			errSchema = err
+			return
+		}
+		c := jsonschema.NewCompiler()
+		if err := c.AddResource(SchemaID, doc); err != nil {
+			errSchema = err
+			return
+		}
+		compiledSchema, errSchema = c.Compile(SchemaID)
+	})
+	return compiledSchema, errSchema
+}
+
+// schemaIssues runs the JSON Schema against the raw document and flattens the
+// result. covered lists paths already reported by the semantic pass; a schema
+// issue at one of those paths is dropped so each problem is reported once.
+func schemaIssues(raw []byte, c *Config, covered map[string]bool) []Issue {
+	secretPaths := map[string]bool{}
+	for _, ref := range Refs(c) {
+		secretPaths[ref.Path] = true
+	}
+
+	sch, err := compiled()
+	if err != nil {
+		return []Issue{{Path: "", Message: err.Error()}}
+	}
+
+	var v any
+	if err := yaml.Unmarshal(raw, &v); err != nil {
+		return []Issue{{Path: "", Line: yamlErrorLine(err), Message: err.Error()}}
+	}
+	// An empty or comment-only file is the empty object, not null.
+	if v == nil {
+		v = map[string]any{}
+	}
+
+	err = sch.Validate(v)
+	if err == nil {
+		return nil
+	}
+	var verr *jsonschema.ValidationError
+	if !errors.As(err, &verr) {
+		return []Issue{{Path: "", Message: err.Error()}}
+	}
+
+	out := verr.BasicOutput()
+	units := out.Errors
+	if len(units) == 0 {
+		units = []jsonschema.OutputUnit{*out}
+	}
+	var issues []Issue
+	for _, u := range units {
+		if u.Error == nil {
+			continue
+		}
+		path := jsonPointerToPath(u.InstanceLocation)
+		// additionalProperties is reported at the object, not the key, so
+		// point the issue at the offending key for a useful path.
+		if ap, ok := u.Error.Kind.(*kind.AdditionalProperties); ok && len(ap.Properties) == 1 {
+			if path != "" {
+				path += "."
+			}
+			path += ap.Properties[0]
+		}
+		if covered[path] {
+			continue
+		}
+		issues = append(issues, Issue{
+			Path:    path,
+			Message: schemaMessage(u.Error, secretPaths[path]),
+		})
+	}
+	return issues
+}
+
+// durationPattern is the JSON Schema pattern generated for Duration fields
+// (Duration.JSONSchema), used to recognise a failed duration value.
+const durationPattern = `^[0-9]+(s|m|h|d|w|y)$`
+
+// durationMessage explains the accepted duration syntax.
+const durationMessage = "must be a duration such as 15m, 6h or 7d (units s, m, h, d, w, y)"
+
+// schemaMessage builds the message for one schema output error. A secret
+// field gets a fixed message that never embeds the value, and a pattern
+// failure says what the field expects (duration or id syntax, or the pattern
+// itself) instead of leaking the offending value into the message.
+func schemaMessage(e *jsonschema.OutputError, isSecret bool) string {
+	if isSecret {
+		return "secret field must be a reference (op://, keychain://, aws-sm://, sealed:v1: or file:///), not a plain value"
+	}
+	if p, ok := e.Kind.(*kind.Pattern); ok {
+		switch p.Want {
+		case durationPattern:
+			return durationMessage
+		case idPattern:
+			return fmt.Sprintf("id must match %s", idPattern)
+		default:
+			return fmt.Sprintf("value must match the pattern %s", p.Want)
+		}
+	}
+	return e.String()
+}
+
+// jsonPointerToPath converts a JSON pointer like /sources/0/interval to the
+// equivalent dotted path sources[0].interval.
+func jsonPointerToPath(p string) string {
+	if p == "" {
+		return ""
+	}
+	parts := strings.Split(p, "/")[1:]
+	var sb strings.Builder
+	for i, part := range parts {
+		part = strings.ReplaceAll(strings.ReplaceAll(part, "~1", "/"), "~0", "~")
+		if isIndex(part) {
+			sb.WriteString("[" + part + "]")
+		} else {
+			if i > 0 {
+				sb.WriteByte('.')
+			}
+			sb.WriteString(part)
+		}
+	}
+	return sb.String()
+}
+
+func isIndex(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+var yamlLineRe = regexp.MustCompile(`line (\d+)`)
+
+// yamlErrorLine extracts the line number from a yaml.v3 error such as
+// "yaml: line 1: did not find expected ',' or ']'", or 0 when unknown.
+func yamlErrorLine(err error) int {
+	m := yamlLineRe.FindStringSubmatch(err.Error())
+	if len(m) == 2 {
+		if n, e := strconv.Atoi(m[1]); e == nil {
+			return n
+		}
+	}
+	return 0
+}
+
+// lineMap maps every YAML path to the line number of its value, so issues can
+// point at the offending line.
+func lineMap(raw []byte) map[string]int {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		return nil
+	}
+	m := map[string]int{}
+	var walk func(n *yaml.Node, path string)
+	walk = func(n *yaml.Node, path string) {
+		switch n.Kind {
+		case yaml.DocumentNode:
+			if len(n.Content) > 0 {
+				walk(n.Content[0], path)
+			}
+		case yaml.MappingNode:
+			for i := 0; i+1 < len(n.Content); i += 2 {
+				k, v := n.Content[i], n.Content[i+1]
+				child := k.Value
+				if path != "" {
+					child = path + "." + k.Value
+				}
+				m[child] = v.Line
+				walk(v, child)
+			}
+		case yaml.SequenceNode:
+			for i, item := range n.Content {
+				child := fmt.Sprintf("%s[%d]", path, i)
+				m[child] = item.Line
+				walk(item, child)
+			}
+		}
+	}
+	walk(&doc, "")
+	return m
+}
+
+// semanticIssues runs the rules that the JSON Schema cannot express.
+func semanticIssues(c *Config) []Issue {
+	var issues []Issue
+
+	if c.Version != currentVersion {
+		issues = append(issues, Issue{
+			Path:    "version",
+			Message: fmt.Sprintf("version must be %d, got %d", currentVersion, c.Version),
+		})
+	}
+
+	if c.Server.Port < 1 || c.Server.Port > 65535 {
+		issues = append(issues, Issue{
+			Path:    "server.port",
+			Message: fmt.Sprintf("port must be between 1 and 65535, got %d", c.Server.Port),
+		})
+	}
+	switch c.Server.BindAddr {
+	case "0.0.0.0", "::":
+		issues = append(issues, Issue{
+			Path:     "server.bind_addr",
+			Severity: "warning",
+			Message:  fmt.Sprintf("bind_addr %q exposes the service on all interfaces", c.Server.BindAddr),
+		})
+	default:
+		if !validBindAddr(c.Server.BindAddr) {
+			issues = append(issues, Issue{
+				Path:    "server.bind_addr",
+				Message: fmt.Sprintf("bind_addr must be an IP address or \"localhost\", got %q", c.Server.BindAddr),
+			})
+		}
+	}
+
+	if c.Server.TLS.Mode == "files" {
+		if c.Server.TLS.CertFile == "" {
+			issues = append(issues, Issue{Path: "server.tls.cert_file", Message: "tls mode files requires cert_file"})
+		}
+		if c.Server.TLS.KeyFile == "" {
+			issues = append(issues, Issue{Path: "server.tls.key_file", Message: "tls mode files requires key_file"})
+		}
+	}
+
+	if !validSecretProvider(c.Secrets.Provider) {
+		issues = append(issues, Issue{
+			Path:    "secrets.provider",
+			Message: fmt.Sprintf("provider must be one of onepassword, keychain, aws-sm, sealed, file, got %q", c.Secrets.Provider),
+		})
+	}
+
+	if c.Retention.Items < 7*day || c.Retention.Items > 7*year {
+		issues = append(issues, Issue{
+			Path:    "retention.items",
+			Message: fmt.Sprintf("items must be between 7d and 7y, got %s", c.Retention.Items),
+		})
+	}
+
+	if c.IOCTracker.DefaultRecheck < 1*hour || c.IOCTracker.DefaultRecheck > 30*day {
+		issues = append(issues, Issue{
+			Path:    "ioc_tracker.default_recheck",
+			Message: fmt.Sprintf("default_recheck must be between 1h and 30d, got %s", c.IOCTracker.DefaultRecheck),
+		})
+	}
+
+	issues = append(issues, sourceIssues(c.Sources)...)
+	issues = append(issues, integrationIssues(&c.Integrations)...)
+	issues = append(issues, iocProviderIssues(&c.IOCTracker.Providers)...)
+	issues = append(issues, llmIssues(&c.LLM)...)
+	issues = append(issues, dashboardIssues(c.Dashboards)...)
+
+	for _, ref := range Refs(c) {
+		if ref.Ref != "" && !ref.Ref.Valid() {
+			issues = append(issues, Issue{
+				Path:    ref.Path,
+				Message: "secret field must be a reference (op://, keychain://, aws-sm://, sealed:v1: or file:///), not a plain value",
+			})
+		}
+	}
+
+	return issues
+}
+
+// sourceIssues checks source ids, their uniqueness, and the poll interval.
+func sourceIssues(sources []Source) []Issue {
+	var issues []Issue
+	seen := map[string]int{}
+	for i, s := range sources {
+		prefix := fmt.Sprintf("sources[%d]", i)
+		if !validID(s.ID) {
+			issues = append(issues, Issue{
+				Path:    prefix + ".id",
+				Message: fmt.Sprintf("id %q must match %s", s.ID, idPattern),
+			})
+		}
+		if s.ID != "" {
+			if j, ok := seen[s.ID]; ok {
+				issues = append(issues, Issue{
+					Path:    prefix + ".id",
+					Message: fmt.Sprintf("duplicate source id %q (first seen at sources[%d])", s.ID, j),
+				})
+			} else {
+				seen[s.ID] = i
+			}
+		}
+		if s.Interval < 1*minute || s.Interval > 7*day {
+			issues = append(issues, Issue{
+				Path:    prefix + ".interval",
+				Message: fmt.Sprintf("interval must be between 1m and 7d, got %s", s.Interval),
+			})
+		}
+		if (s.Type == "feed" || s.Type == "json-api") && s.URL == "" {
+			issues = append(issues, Issue{
+				Path:    prefix + ".url",
+				Message: fmt.Sprintf("source of type %q requires a non-empty url", s.Type),
+			})
+		}
+	}
+	return issues
+}
+
+// integrationIssues checks that every enabled integration has its required
+// fields (listed in design §10).
+func integrationIssues(in *Integrations) []Issue {
+	var issues []Issue
+	if in.X.Enabled && in.X.BearerToken == "" {
+		issues = append(issues, Issue{Path: "integrations.x.bearer_token", Message: "x is enabled but bearer_token is not set"})
+	}
+	if in.Mastodon.Enabled {
+		if in.Mastodon.InstanceURL == "" {
+			issues = append(issues, Issue{Path: "integrations.mastodon.instance_url", Message: "mastodon is enabled but instance_url is not set"})
+		}
+		if in.Mastodon.AccessToken == "" {
+			issues = append(issues, Issue{Path: "integrations.mastodon.access_token", Message: "mastodon is enabled but access_token is not set"})
+		}
+	}
+	if in.Reddit.Enabled {
+		if in.Reddit.ClientID == "" {
+			issues = append(issues, Issue{Path: "integrations.reddit.client_id", Message: "reddit is enabled but client_id is not set"})
+		}
+		if in.Reddit.ClientSecret == "" {
+			issues = append(issues, Issue{Path: "integrations.reddit.client_secret", Message: "reddit is enabled but client_secret is not set"})
+		}
+		if in.Reddit.UserAgent == "" {
+			issues = append(issues, Issue{Path: "integrations.reddit.user_agent", Message: "reddit is enabled but user_agent is not set"})
+		}
+	}
+	if in.WebSearch.Enabled {
+		if !validWebSearchProvider(in.WebSearch.Provider) {
+			issues = append(issues, Issue{
+				Path:    "integrations.websearch.provider",
+				Message: fmt.Sprintf("websearch provider must be one of brave, tavily, exa, serpapi, got %q", in.WebSearch.Provider),
+			})
+		} else {
+			key, keyPath := "", ""
+			switch in.WebSearch.Provider {
+			case "brave":
+				key, keyPath = string(in.WebSearch.Brave.APIKey), "integrations.websearch.brave.api_key"
+			case "tavily":
+				key, keyPath = string(in.WebSearch.Tavily.APIKey), "integrations.websearch.tavily.api_key"
+			case "exa":
+				key, keyPath = string(in.WebSearch.Exa.APIKey), "integrations.websearch.exa.api_key"
+			case "serpapi":
+				key, keyPath = string(in.WebSearch.SerpAPI.APIKey), "integrations.websearch.serpapi.api_key"
+			}
+			if key == "" {
+				issues = append(issues, Issue{
+					Path:    keyPath,
+					Message: fmt.Sprintf("websearch is enabled with provider %q but its api_key is not set", in.WebSearch.Provider),
+				})
+			}
+		}
+	}
+	if in.GeoLite2.Enabled {
+		if in.GeoLite2.AccountID == "" {
+			issues = append(issues, Issue{Path: "integrations.geolite2.account_id", Message: "geolite2 is enabled but account_id is not set"})
+		}
+		if in.GeoLite2.LicenseKey == "" {
+			issues = append(issues, Issue{Path: "integrations.geolite2.license_key", Message: "geolite2 is enabled but license_key is not set"})
+		}
+	}
+	if in.NVD.Enabled && in.NVD.APIKey == "" {
+		issues = append(issues, Issue{Path: "integrations.nvd.api_key", Message: "nvd is enabled but api_key is not set"})
+	}
+	if in.GitHub.Enabled && in.GitHub.Token == "" {
+		issues = append(issues, Issue{Path: "integrations.github.token", Message: "github is enabled but token is not set"})
+	}
+	return issues
+}
+
+// iocProviderIssues checks that every enabled IOC lookup provider has its
+// required key (design §10.1).
+func iocProviderIssues(p *IOCProviders) []Issue {
+	var issues []Issue
+	authKey := func(name string, p IOCProvider) {
+		if p.Enabled && p.AuthKey == "" {
+			issues = append(issues, Issue{Path: "ioc_tracker.providers." + name + ".auth_key", Message: name + " is enabled but auth_key is not set"})
+		}
+	}
+	apiKey := func(name string, p IOCProvider) {
+		if p.Enabled && p.APIKey == "" {
+			issues = append(issues, Issue{Path: "ioc_tracker.providers." + name + ".api_key", Message: name + " is enabled but api_key is not set"})
+		}
+	}
+	authKey("threatfox", p.ThreatFox)
+	authKey("urlhaus", p.URLHaus)
+	authKey("malwarebazaar", p.MalwareBazaar)
+	apiKey("greynoise", p.GreyNoise)
+	apiKey("abuseipdb", p.AbuseIPDB)
+	apiKey("shodan", p.Shodan)
+	apiKey("virustotal", p.VirusTotal)
+	apiKey("hibp", p.HIBP)
+	apiKey("hybrid_analysis", p.HybridAnalysis)
+	return issues
+}
+
+// llmIssues checks LLM providers, features, and the compatible private
+// endpoint (design §11).
+func llmIssues(l *LLM) []Issue {
+	var issues []Issue
+	p := l.Providers
+
+	known := map[string]bool{"anthropic": true, "openai": true, "xai": true, "gemini": true, "compatible": true}
+	enabled := map[string]bool{
+		"anthropic":  p.Anthropic.Enabled,
+		"openai":     p.OpenAI.Enabled,
+		"xai":        p.XAI.Enabled,
+		"gemini":     p.Gemini.Enabled,
+		"compatible": p.Compatible.Enabled,
+	}
+
+	if !l.AcknowledgedDataEgress {
+		for name, on := range enabled {
+			if on {
+				issues = append(issues, Issue{
+					Path:    "llm.acknowledged_data_egress",
+					Message: fmt.Sprintf("llm provider %q is enabled but acknowledged_data_egress is not true", name),
+				})
+				break
+			}
+		}
+	}
+
+	keyModel := func(base string, isEnabled bool, key SecretRef, model string) {
+		if !isEnabled {
+			return
+		}
+		if key == "" {
+			issues = append(issues, Issue{Path: base + ".api_key", Message: "provider is enabled but api_key is not set"})
+		}
+		if model == "" {
+			issues = append(issues, Issue{Path: base + ".model", Message: "provider is enabled but model is not set"})
+		}
+	}
+	keyModel("llm.providers.anthropic", p.Anthropic.Enabled, p.Anthropic.APIKey, p.Anthropic.Model)
+	keyModel("llm.providers.openai", p.OpenAI.Enabled, p.OpenAI.APIKey, p.OpenAI.Model)
+	keyModel("llm.providers.xai", p.XAI.Enabled, p.XAI.APIKey, p.XAI.Model)
+	keyModel("llm.providers.gemini", p.Gemini.Enabled, p.Gemini.APIKey, p.Gemini.Model)
+
+	if p.Compatible.Enabled {
+		if p.Compatible.BaseURL == "" {
+			issues = append(issues, Issue{Path: "llm.providers.compatible.base_url", Message: "compatible is enabled but base_url is not set"})
+		}
+		if p.Compatible.Model == "" {
+			issues = append(issues, Issue{Path: "llm.providers.compatible.model", Message: "compatible is enabled but model is not set"})
+		}
+		if p.Compatible.DisplayName == "" {
+			issues = append(issues, Issue{Path: "llm.providers.compatible.display_name", Message: "compatible is enabled but display_name is not set"})
+		}
+	}
+	if p.Compatible.AllowPrivateEndpoint != "" && !validHostPort(p.Compatible.AllowPrivateEndpoint) {
+		issues = append(issues, Issue{
+			Path:    "llm.providers.compatible.allow_private_endpoint",
+			Message: fmt.Sprintf("allow_private_endpoint must be an exact host:port, got %q", p.Compatible.AllowPrivateEndpoint),
+		})
+	}
+
+	featureProvider := func(base, provider string, featureEnabled bool) {
+		if provider == "" {
+			if featureEnabled {
+				issues = append(issues, Issue{Path: base + ".provider", Message: "feature is enabled but provider is not set"})
+			}
+			return
+		}
+		if !known[provider] {
+			issues = append(issues, Issue{Path: base + ".provider", Message: fmt.Sprintf("feature names provider %q which does not exist", provider)})
+			return
+		}
+		if featureEnabled && !enabled[provider] {
+			issues = append(issues, Issue{Path: base + ".provider", Message: fmt.Sprintf("feature names provider %q which is disabled", provider)})
+		}
+	}
+	featureProvider("llm.features.summaries", l.Features.Summaries.Provider, l.Features.Summaries.Enabled)
+	featureProvider("llm.features.extraction_review", l.Features.ExtractionReview.Provider, l.Features.ExtractionReview.Enabled)
+	featureProvider("llm.features.tagging", l.Features.Tagging.Provider, l.Features.Tagging.Enabled)
+
+	return issues
+}
+
+// dashboardIssues checks tab and widget ids and their uniqueness.
+func dashboardIssues(dashboards []Dashboard) []Issue {
+	var issues []Issue
+	seenTabs := map[string]int{}
+	for i, d := range dashboards {
+		prefix := fmt.Sprintf("dashboards[%d]", i)
+		if !validID(d.ID) {
+			issues = append(issues, Issue{Path: prefix + ".id", Message: fmt.Sprintf("id %q must match %s", d.ID, idPattern)})
+		}
+		if d.ID != "" {
+			if j, ok := seenTabs[d.ID]; ok {
+				issues = append(issues, Issue{Path: prefix + ".id", Message: fmt.Sprintf("duplicate tab id %q (first seen at dashboards[%d])", d.ID, j)})
+			} else {
+				seenTabs[d.ID] = i
+			}
+		}
+		seenWidgets := map[string]int{}
+		for j, w := range d.Widgets {
+			wprefix := fmt.Sprintf("%s.widgets[%d]", prefix, j)
+			if !validID(w.ID) {
+				issues = append(issues, Issue{Path: wprefix + ".id", Message: fmt.Sprintf("id %q must match %s", w.ID, idPattern)})
+			}
+			if w.ID != "" {
+				if k, ok := seenWidgets[w.ID]; ok {
+					issues = append(issues, Issue{Path: wprefix + ".id", Message: fmt.Sprintf("duplicate widget id %q in tab %q (first seen at %s.widgets[%d])", w.ID, d.ID, prefix, k)})
+				} else {
+					seenWidgets[w.ID] = j
+				}
+			}
+		}
+	}
+	return issues
+}
+
+func validID(s string) bool {
+	return idRe.MatchString(s)
+}
+
+func validBindAddr(s string) bool {
+	if s == "localhost" {
+		return true
+	}
+	return net.ParseIP(s) != nil
+}
+
+func validSecretProvider(s string) bool {
+	switch s {
+	case "onepassword", "keychain", "aws-sm", "sealed", "file":
+		return true
+	}
+	return false
+}
+
+func validWebSearchProvider(s string) bool {
+	switch s {
+	case "brave", "tavily", "exa", "serpapi":
+		return true
+	}
+	return false
+}
+
+// validHostPort reports whether s is an exact host:port, with no extra colon
+// and a port in 1..65535.
+func validHostPort(s string) bool {
+	host, port, ok := strings.Cut(s, ":")
+	if !ok || host == "" || strings.Contains(host, ":") {
+		return false
+	}
+	n, err := strconv.Atoi(port)
+	return err == nil && n >= 1 && n <= 65535
+}

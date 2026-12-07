@@ -15,7 +15,7 @@ IMAGE ?= ghcr.io/theomegabit/threat-tracker
 
 GO_BUILD := CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(VERSION)" -o bin/threattracker ./cmd/threattracker
 
-.PHONY: help web build lint image sbom scan noshell \
+.PHONY: help web build lint image sbom scan noshell config-e2e \
         init up unlock down logs restart backup \
         config-validate config-show security-check require-compose \
         db-e2e
@@ -122,13 +122,16 @@ restart: require-compose ## Restart the stack
 backup: ## Dump the database to ./backups (later card)
 	@echo "backup: arrives in P1 (DB card)" >&2; exit 1
 
-config-validate: ## Check config/threattracker.yaml (later card)
+config-validate: ## Check config/threattracker.yaml
 	@if [ -x bin/threattracker ]; then exec bin/threattracker config validate; fi; \
-	echo "config-validate: arrives in P1 (config card)" >&2; exit 1
+	exec go run ./cmd/threattracker config validate
 
-config-show: ## Print the effective config, secrets as references (later card)
+config-show: ## Print the effective config, secrets as references
 	@if [ -x bin/threattracker ]; then exec bin/threattracker config show; fi; \
-	echo "config-show: arrives in P1 (config card)" >&2; exit 1
+	exec go run ./cmd/threattracker config show
+
+config-e2e: ## Exercise the config file end-to-end contract
+	./scripts/config-e2e.sh
 
 security-check: ## Run the security suite (later card)
 	@echo "security-check: arrives in P6 (security suite)" >&2; exit 1

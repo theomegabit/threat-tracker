@@ -24,10 +24,10 @@ commands:
   migrate              apply database migrations
   migrate status       print the applied and pending schema migrations
   healthcheck          request http://127.0.0.1:<port>/healthz and exit 0 on 200
-  config validate      validate the configuration file (not implemented yet)
-  config show          print the effective configuration (not implemented yet)
-  config env           print the resolved environment settings (not implemented yet)
-  config refs          list the secret references the configuration uses (not implemented yet)
+  config validate      validate the configuration file
+  config show          print the effective configuration
+  config env           print the resolved environment settings
+  config refs          list the secret references the configuration uses
   secret seal          seal a value read from stdin (not implemented yet)
   secret rotate-key    rotate the value sealing key (not implemented yet)
   version              print the version
@@ -61,10 +61,10 @@ var commands = []command{
 	{"migrate status", "print the applied and pending schema migrations", nil},
 	{"healthcheck", "request http://127.0.0.1:<port>/healthz and exit 0 on 200", nil},
 	{"config", "inspect and validate the configuration", []string{"validate", "show", "env", "refs"}},
-	{"config validate", "validate the configuration file (not implemented yet, P1)", nil},
-	{"config show", "print the effective configuration (not implemented yet, P1)", nil},
-	{"config env", "print the resolved environment settings (not implemented yet, P1)", nil},
-	{"config refs", "list the secret references the configuration uses (not implemented yet, P1)", nil},
+	{"config validate", "validate the configuration file", nil},
+	{"config show", "print the effective configuration", nil},
+	{"config env", "print the resolved environment settings", nil},
+	{"config refs", "list the secret references the configuration uses", nil},
 	{"secret", "seal secret values and manage the sealing key", []string{"seal", "rotate-key"}},
 	{"secret seal", "seal a value read from stdin (not implemented yet, P1)", nil},
 	{"secret rotate-key", "rotate the value sealing key (not implemented yet, P1)", nil},
@@ -134,7 +134,7 @@ func Run(args []string, version string, stdout, stderr io.Writer) int {
 		writef(stdout, "%s: %s\n", cmd.name, cmd.brief)
 		return 0
 	}
-	if len(rest) > 0 {
+	if len(rest) > 0 && !strings.HasPrefix(cmd.name, "config ") {
 		writef(stderr, "threattracker: %s: unexpected argument %q\n\n", cmd.name, rest[0])
 		writeString(stderr, usage)
 		return 2
@@ -148,6 +148,8 @@ func Run(args []string, version string, stdout, stderr io.Writer) int {
 		return runWeb(logger)
 	case "healthcheck":
 		return runHealthcheck(stderr)
+	case "config validate", "config show", "config env", "config refs":
+		return runConfig(cmd.name, rest, stdout, stderr)
 	case "migrate":
 		return runMigrate(logger, stdout, false)
 	case "migrate status":
