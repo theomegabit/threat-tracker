@@ -75,11 +75,38 @@ func Validate(c *Config, raw []byte) []Issue {
 			issues[i].Severity = "error"
 		}
 		if issues[i].Line == 0 {
-			issues[i].Line = lines[issues[i].Path]
+			issues[i].Line = issueLine(lines, issues[i].Path)
 		}
 	}
 
 	return issues
+}
+
+// issueLine returns the line of path, or of the nearest existing parent when
+// path itself has no line (for example a missing key such as sources[3].url
+// that is absent from the file), or 0 when no ancestor matches either.
+func issueLine(lines map[string]int, path string) int {
+	for p := path; p != ""; p = parentPath(p) {
+		if n := lines[p]; n != 0 {
+			return n
+		}
+	}
+	return 0
+}
+
+// parentPath drops the last segment of a YAML path: "sources[3].url" becomes
+// "sources[3]", "sources[3]" becomes "sources", and a path with no parent
+// becomes "".
+func parentPath(p string) string {
+	if strings.HasSuffix(p, "]") {
+		if i := strings.LastIndexByte(p, '['); i >= 0 {
+			return p[:i]
+		}
+	}
+	if i := strings.LastIndexByte(p, '.'); i >= 0 {
+		return p[:i]
+	}
+	return ""
 }
 
 // compiled returns the compiled config schema, building it once.
@@ -167,16 +194,30 @@ func schemaIssues(raw []byte, c *Config, covered map[string]bool) []Issue {
 	return issues
 }
 
+// durationPattern is the JSON Schema pattern generated for Duration fields
+// (Duration.JSONSchema), used to recognise a failed duration value.
+const durationPattern = `^[0-9]+(s|m|h|d|w|y)$`
+
+// durationMessage explains the accepted duration syntax.
+const durationMessage = "must be a duration such as 15m, 6h or 7d (units s, m, h, d, w, y)"
+
 // schemaMessage builds the message for one schema output error. A secret
-// field gets a fixed message that never embeds the value, and any pattern
-// failure redacts the offending string, so instance values are not leaked
-// into the message.
+// field gets a fixed message that never embeds the value, and a pattern
+// failure says what the field expects (duration or id syntax, or the pattern
+// itself) instead of leaking the offending value into the message.
 func schemaMessage(e *jsonschema.OutputError, isSecret bool) string {
 	if isSecret {
 		return "secret field must be a reference (op://, keychain://, aws-sm://, sealed:v1: or file:///), not a plain value"
 	}
-	if _, ok := e.Kind.(*kind.Pattern); ok {
-		return "value does not match the required pattern"
+	if p, ok := e.Kind.(*kind.Pattern); ok {
+		switch p.Want {
+		case durationPattern:
+			return durationMessage
+		case idPattern:
+			return fmt.Sprintf("id must match %s", idPattern)
+		default:
+			return fmt.Sprintf("value must match the pattern %s", p.Want)
+		}
 	}
 	return e.String()
 }
