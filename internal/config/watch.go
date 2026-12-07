@@ -188,9 +188,9 @@ func (w *Watcher) Load() error {
 }
 
 // Expect marks the next observed change with hash as having the supplied
-// origin. Expectations expire after 30 seconds. Wire Writer.OnSaved to this
-// method (writer.OnSaved = func(h, o) { watcher.Expect(h, o) }) so UI saves
-// can be distinguished from hand edits; the web process is the only writer.
+// origin. Expectations expire after 30 seconds. Wire Writer.OnSaving to this
+// method (writer.OnSaving = func(h, o) { watcher.Expect(h, o) }) before the
+// atomic rename so UI saves can be distinguished from hand edits.
 func (w *Watcher) Expect(hash string, origin Origin) {
 	w.mu.Lock()
 	defer w.mu.Unlock()

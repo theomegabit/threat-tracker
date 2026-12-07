@@ -77,12 +77,27 @@ if [ "$ready" -eq 1 ]; then pass 'all long-running services healthy and migrate 
   exit 1
 fi
 
+# Prove the web process observes a valid hand edit and records its exact bytes.
+last_seen_id=$(docker exec --user postgres "$postgres_id" psql -X -q -w -A -t -v ON_ERROR_STOP=1 -U postgres -d threattracker -c 'SELECT COALESCE(max(id), 0) FROM tt.config_versions')
+marker="# compose-e2e audit $(date +%s)-$$"
+printf '%s\n' "$marker" >>"$scratch/config/threattracker.yaml"
+edited_hash=$(shasum -a 256 "$scratch/config/threattracker.yaml" | awk '{print $1}')
+audit_ok=0
+for _ in $(seq 1 20); do
+  audit_count=$(docker exec --user postgres "$postgres_id" psql -X -q -w -A -t -v ON_ERROR_STOP=1 -U postgres -d threattracker -c "SELECT count(*) FROM tt.config_versions WHERE id > $last_seen_id AND origin = 'disk' AND file_hash = '$edited_hash'" 2>/dev/null) || audit_count=0
+  [ "$audit_count" = 1 ] && { audit_ok=1; break; }
+  sleep 0.5
+done
+audit_total=$(docker exec --user postgres "$postgres_id" psql -X -q -w -A -t -v ON_ERROR_STOP=1 -U postgres -d threattracker -c "SELECT count(*) FROM tt.config_versions WHERE id > $last_seen_id" 2>/dev/null) || audit_total=0
+if [ "$audit_ok" -eq 1 ]; then sleep 1; audit_total=$(docker exec --user postgres "$postgres_id" psql -X -q -w -A -t -v ON_ERROR_STOP=1 -U postgres -d threattracker -c "SELECT count(*) FROM tt.config_versions WHERE id > $last_seen_id" 2>/dev/null) || audit_total=0; fi
+if [ "$audit_ok" -eq 1 ] && [ "$audit_total" = 1 ]; then pass 'web records hand edit in config_versions'; else fail 'web records hand edit in config_versions'; fi
+
 python3 - "$web_id" "$worker_id" "$proxy_id" "$postgres_id" "$migrate_id" "$project" "$scratch/config" "$scratch/secrets" "$scratch/certs" <<'PY' >"$scratch/inspect-results"
 import json, subprocess, sys
 import os
 web, worker, proxy, postgres, migrate, project, config, secrets, certs = sys.argv[1:]
 expected = {
-  "web": (web, {"/config": (config, "rw"), "/certs": (certs, "ro")}, {"frontend", "backend"}, "unless-stopped"),
+  "web": (web, {"/config": (config, "rw"), "/certs": (certs, "ro"), "/run/secrets": (secrets, "ro")}, {"frontend", "backend"}, "unless-stopped"),
   "worker": (worker, {"/config": (config, "ro"), "/run/secrets": (secrets, "ro")}, {"backend", "egress"}, "unless-stopped"),
   "egress-proxy": (proxy, {}, {"egress", "internet"}, "unless-stopped"),
   "postgres": (postgres, {"/var/lib/postgresql/data": ("volume", "rw"), "/run/secrets": (secrets, "ro")}, {"backend"}, "unless-stopped"),
