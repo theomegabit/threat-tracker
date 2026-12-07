@@ -14,14 +14,29 @@ const healthCheckTimeout = 3 * time.Second
 
 // runHealthcheck probes the local web server. It runs inside the distroless
 // image, so it must not rely on a shell, curl or wget.
-func runHealthcheck(stderr io.Writer) int {
+func runHealthcheck(args []string, stderr io.Writer) int {
+	worker := len(args) == 1 && args[0] == "--worker"
+	if len(args) > 0 && !worker {
+		writef(stderr, "usage: threattracker healthcheck [--worker]\n")
+		return 2
+	}
+	if worker {
+		addr := os.Getenv("TT_WORKER_HEALTH_LISTEN")
+		if addr == "" {
+			addr = "127.0.0.1:8081"
+		}
+		return probeHealth("http://"+addr+"/healthz", stderr)
+	}
 	port, err := listenPort()
 	if err != nil {
 		writef(stderr, "healthcheck: %v\n", err)
 		return 1
 	}
 
-	url := "http://127.0.0.1:" + port + "/healthz"
+	return probeHealth("http://127.0.0.1:"+port+"/healthz", stderr)
+}
+
+func probeHealth(url string, stderr io.Writer) int {
 	client := &http.Client{
 		Timeout: healthCheckTimeout,
 		// Judge the response to the probe itself: a redirect means the health
@@ -31,7 +46,7 @@ func runHealthcheck(stderr io.Writer) int {
 		},
 	}
 
-	resp, err := client.Get(url) // #nosec G107 -- loopback URL derived from TT_LISTEN, not user input
+	resp, err := client.Get(url) // #nosec G107 G704 -- URL targets a local health endpoint only
 	if err != nil {
 		writef(stderr, "healthcheck: %v\n", err)
 		return 1
