@@ -36,7 +36,18 @@ New threats surface across dozens of places at once: vendor security advisories,
    - "hits on my watchlist"
 
    Any count can be clicked open to the list of threats behind it. Each threat links to its original sources.
-6. **Optionally summarizes.** If you connect an AI provider with your own API key, it can write a short summary of each threat. This is off unless you turn it on.
+6. **Tracks the indicators you care about.** In the **IOC Tracker** you submit IP addresses, domains, URLs, email addresses or file hashes, one at a time or pasted in bulk from a report. ThreatTracker:
+   - checks them against everything in your feeds;
+   - looks them up in public threat-intel and web sources you enable, such as abuse.ch, AlienVault OTX, AbuseIPDB, GreyNoise, Shodan, certificate transparency and web search;
+   - re-checks on a schedule and tells you when something changes or when an indicator appears in a new story.
+7. **Optionally summarizes.** If you connect an AI provider with your own API key, it can write a short summary of each threat. This is off unless you turn it on.
+
+ThreatTracker has two main views:
+
+| View | What it's for |
+|---|---|
+| **Dashboard** | The big picture: your widgets, arranged across as many tabs as you like. |
+| **IOC Tracker** | Investigation: the indicators you have submitted, what public sources say about each one, and what has changed. |
 
 ### What using it looks like
 
@@ -49,6 +60,16 @@ You open the dashboard in your browser in the morning.
   - an indicator line reading `IOCs: 23 IPs · 4 domains · 6 hashes`, which you expand and export for your detection team,
   - threads about it on Reddit and Hacker News.
 - Your **Watchlist** tab lights up, because one of the affected vendors is on your list.
+
+Later, a colleague forwards a phishing email.
+- You paste its text into the **IOC Tracker**. It picks out a sender address, two domains and a URL, shows them defanged, and asks you to confirm before saving.
+- For one of the domains you see:
+  - it already appeared in two articles in your feeds last week,
+  - URLhaus lists it as a malware distribution site,
+  - its certificate was issued three days ago, alongside four sibling subdomains,
+  - a Reddit thread discusses the campaign.
+- You track the new subdomains with one click.
+- Two days later the tracker flags a change: one of them now shows up in ThreatFox.
 
 ### What it is not
 
@@ -72,6 +93,7 @@ You open the dashboard in your browser in the morning.
 - [Integrations](#integrations)
 - [AI / LLM providers](#ai--llm-providers)
 - [Dashboard and widgets](#dashboard-and-widgets)
+- [IOC Tracker](#ioc-tracker)
 - [Data and retention](#data-and-retention)
 - [Testing](#testing)
 - [Roadmap](#roadmap)
@@ -99,6 +121,10 @@ You open the dashboard in your browser in the morning.
   - Click it to expand grouped, defanged lists.
   - Copy values, or pivot to every item that mentions an indicator.
   - Export as CSV or STIX 2.1.
+- **IOC Tracker.** Submit and track your own indicators: emails, domains, IPs, URLs and hashes.
+  - They are cross-checked against your feeds.
+  - They are looked up passively in public sources you enable.
+  - They are re-checked on a schedule, with a history of what changed.
 - **Grouping.** Related stories collapse into one threat. Switch between grouping by CVE and title similarity, by threat actor or campaign, or no grouping.
 - **"Where people are talking."** Optional lookups on Hacker News, Reddit, Bluesky, Mastodon, X and web search show discussion for each threat.
 - **Customizable dashboard.**
@@ -188,6 +214,7 @@ ThreatTracker is meant to run on a laptop or behind a VPN, but it is built as if
   - Sessions use `__Host-` cookies (`Secure`, `HttpOnly`, `SameSite=Strict`).
   - Backoff after failed attempts.
 - **Least-privilege database roles.** Separate roles for migrations, the web service and the worker, each limited to the tables it needs.
+- **Passive indicator lookups.** The IOC Tracker never connects to an indicator's own host. Indicators are only sent to lookup services you enable, and only if you mark them as shareable.
 - **Untrusted content stays untrusted.**
   - Feed HTML is sanitized to text.
   - Remote images are never loaded, so feeds cannot plant tracking pixels.
@@ -392,6 +419,7 @@ The dashboard is a grid of widgets across as many tabs as you like. Click **Edit
 | Social feed | Posts from your Bluesky, Mastodon or X queries |
 | Most discussed | Threats ranked by discussion across platforms |
 | Source health | Last success, errors, next poll and volume per source |
+| Tracked IOC hits | Your tracked indicators that appeared in new stories, or whose lookup results changed |
 
 **Preset tabs:** Overview, Vulnerabilities, Actors & campaigns, IOCs, Social chatter, Watchlist, Ops.
 
@@ -401,6 +429,77 @@ The dashboard is a grid of widgets across as many tabs as you like. Click **Edit
 - The collapsible IOC summary.
 - Other sources reporting the same threat.
 - A **Where people are talking** section for each enabled integration.
+- A **Track** button on every indicator, which sends it to the IOC Tracker.
+
+## IOC Tracker
+
+The IOC Tracker is the second main view. Use it for indicators you are investigating or want to keep watching.
+
+### Submitting indicators
+
+- Type a single value, or **paste any text**: an email, a report excerpt, a chat message. ThreatTracker refangs it (`hxxp`, `[.]`), detects each indicator and its type, drops private and reserved addresses, and shows a preview before anything is saved.
+- Import from CSV or STIX 2.1, or click **Track** on any indicator in a dashboard story.
+- Supported types:
+  - IPv4 and IPv6 addresses
+  - domains and URLs
+  - email addresses
+  - file hashes (MD5, SHA-1, SHA-256, SHA-512)
+  - ASNs and crypto wallets
+- Each indicator can have:
+  - tags, notes and a case name
+  - a re-check interval, from 1 hour to 30 days (default 24 hours)
+  - a **share** setting (below)
+
+### What you see for each indicator
+
+| Panel | Contents |
+|---|---|
+| In your feeds | Every collected story that mentions it. This is checked locally and nothing leaves your machine. |
+| Reputation and threat intel | One panel per enabled lookup source: verdict or score, tags, related malware or campaigns, first and last seen, and a link to the source's own page |
+| Infrastructure | Registration data (RDAP), certificates and subdomains from certificate transparency, passive DNS where available, and open ports and hostnames for IPs |
+| Breaches | For email addresses, breach history from Have I Been Pwned, if enabled |
+| Web mentions | Results from your web-search integration |
+| Discussion | Posts on Reddit, Hacker News, Bluesky, Mastodon or X that mention it |
+| History | Every re-check, with changes highlighted, for example "now listed on ThreatFox" |
+| Related indicators | IPs, subdomains and other indicators found in the results. Each has one-click **Track**; nothing is added automatically. |
+
+The list view shows every tracked indicator with:
+- "seen in N stories" and "flagged by N of M sources"
+- when it was last checked
+- a **changed** badge
+
+You can filter, bulk re-check, archive, and export to CSV or STIX 2.1. Changes and new mentions also show in the **Tracked IOC hits** dashboard widget.
+
+### Passive and private by design
+
+Looking up an indicator tells the lookup service what you are investigating. Touching the indicator directly can tip off whoever runs it. So:
+- **ThreatTracker never contacts the indicator itself.** It does not open URLs, ping or scan IPs, or query a domain's own name servers. It only asks the third-party services you have enabled, through the egress proxy.
+- **Sharing is off by default.** An indicator with *share* off is only checked against your own feeds. You decide, per indicator or per bulk paste, which ones may be sent to lookup services.
+- **DNS resolution is opt-in**, and it goes through a public DNS-over-HTTPS resolver.
+- **urlscan.io is used for search only.** URLs are never submitted for scanning, because submitted scans can be public.
+- **Every lookup source is disabled by default.** Each one shows its cost and has a daily cap.
+
+### Lookup sources
+
+Every source is off until you turn it on. Costs were checked on 2026-12-06 and change, so see each provider's pricing page.
+
+| Source | Indicator types | What it adds | Cost |
+|---|---|---|---|
+| [abuse.ch](https://auth.abuse.ch/) ThreatFox, URLhaus, MalwareBazaar | IP, domain, URL, hash | Malware families, distribution URLs, sample info | Free with limits (free key, fair use) |
+| [AlienVault OTX](https://otx.alienvault.com/api) | IP, domain, URL, hash, email | Pulses, related indicators, passive DNS | Free with limits |
+| [GreyNoise Community](https://www.greynoise.io/pricing) | IP | Is it an internet scanner or a known benign service? | Free with limits (small weekly allowance) |
+| [AbuseIPDB](https://www.abuseipdb.com/pricing) | IP | Abuse confidence score and reports | Free with limits, paid plans for more |
+| [Shodan InternetDB](https://internetdb.shodan.io/) | IP | Open ports, hostnames, known CVEs | Free for non-commercial use, no key |
+| [Shodan API](https://account.shodan.io/billing) | IP, domain | Full host details | Free with limits, then paid |
+| [VirusTotal](https://docs.virustotal.com/reference/public-vs-premium-api) | IP, domain, URL, hash | Antivirus engine verdicts and relations | Free with limits (non-commercial) |
+| [urlscan.io](https://urlscan.io/pricing/) | Domain, URL, IP, hash | Existing scans and screenshots (search only) | Free with limits, then paid |
+| [crt.sh](https://crt.sh/) | Domain | Certificates and subdomains | Free |
+| [RDAP](https://about.rdap.org/) | Domain, IP, ASN | Registration and network owner | Free with limits |
+| [Have I Been Pwned](https://haveibeenpwned.com/Subscription) | Email | Breaches the address appears in | Paid |
+| [Pulsedive](https://pulsedive.com/pricing) | IP, domain, URL | Risk score and linked threats | Free with limits, then paid |
+| [Hybrid Analysis](https://www.hybrid-analysis.com/docs/api/v2) | Hash | Existing sandbox reports | Free with limits |
+
+The web-search and discussion integrations from the dashboard also fill the Web mentions and Discussion panels.
 
 ## Data and retention
 
@@ -420,6 +519,7 @@ ThreatTracker tests whole behaviours rather than small units:
   - dashboard layout persistence
   - the UI ↔ config file round trip
   - integration and LLM caps
+  - the IOC Tracker: bulk paste, local-only indicators making zero outbound calls, lookup change detection, and that the indicator's own host is never contacted
   - retention
 - **Security tests** (`make security-check`). They cover:
   - SSRF attempts, including DNS rebinding and redirects to private addresses
@@ -438,7 +538,7 @@ ThreatTracker tests whole behaviours rather than small units:
 | 2 | Sources, scheduler, egress proxy, built-in connectors |
 | 3 | Extraction, enrichment, grouping, retention |
 | 4 | UI: tabs and grid, widgets, item detail, settings |
-| 5 | Integrations and LLM providers |
+| 5 | Integrations, LLM providers, and the IOC Tracker with its lookup sources |
 | 6 | End-to-end and security test suites, operator documentation |
 
 Later ideas:
