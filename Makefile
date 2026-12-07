@@ -17,7 +17,8 @@ GO_BUILD := CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(V
 
 .PHONY: help web build lint image sbom scan noshell config-e2e \
         init up unlock down logs restart backup \
-        config-validate config-show security-check require-compose
+        config-validate config-show security-check require-compose \
+        db-e2e
 
 help: ## Show this help
 	@echo "ThreatTracker targets:"
@@ -142,3 +143,8 @@ require-compose:
 		echo "compose.yaml arrives in P1 (compose card)" >&2; \
 		exit 1; \
 	fi
+
+# ── Tests ─────────────────────────────────────────────────────────────────
+
+db-e2e: ## Prove migrations and role grants end to end against postgres:17-alpine
+	./scripts/db-e2e.sh
