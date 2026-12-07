@@ -180,7 +180,8 @@ jobs:
     name: publish
     needs:
       - image
-    if: github.event_name == 'push'
+    # Only main publishes; branch builds stop at the image job (build, scan, SBOM).
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
