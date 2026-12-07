@@ -1,0 +1,265 @@
+# Security scanning for the ThreatTracker repository.
+#
+# Two jobs, both blocking:
+#   secrets - TruffleHog over the checked-out tree and over the pushed/PR commit range.
+#             Any finding fails the job. There is no allow-list and no bypass in CI.
+#   sast    - Semgrep over the tree with the repo's rulesets. Any finding fails the job.
+#
+# Semgrep accepted-risk policy: the only way to accept a finding is an inline
+# `nosemgrep` comment on the flagged line, of the form
+#   # nosemgrep: <rule-id>  reason: <why this is a confirmed false positive>
+#   // nosemgrep: <rule-id>  reason: <why this is a confirmed false positive>
+# Every such comment must also be listed, with its rule id and reason, in the pull
+# request description. There is no SEMGREP_BYPASS escape hatch in CI.
+#
+# TruffleHog is run as `filesystem` and as `stdin` (fed by `git log -p`), never with its
+# git source: the repository uses SHA-256 object IDs and `trufflehog git file://.` fails
+# with `unknown extension: objectformat`. Verification is disabled (`--no-verification`)
+# so found values are never sent to a third-party API, and only the detector name, file
+# and line are printed - never the matched value.
+#
+# Every `uses:` is pinned to a full commit SHA, and the Semgrep image to a digest.
+
+name: security
+
+on:
+  push:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    # Weekly, Monday 06:00 UTC.
+    - cron: "0 6 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TRUFFLEHOG_VERSION: "3.100.1"
+  # sha256 of trufflehog_3.100.1_linux_amd64.tar.gz, taken from the release's own
+  # checksums file (not computed from a download at run time):
+  #   gh release download v3.100.1 -R trufflesecurity/trufflehog \
+  #     -p 'trufflehog_3.100.1_checksums.txt' -D <tmpdir>
+  #   grep 'linux_amd64.tar.gz$' <tmpdir>/trufflehog_3.100.1_checksums.txt
+  # The install step checks the downloaded tarball against this value AND against the
+  # checksums file, so a swapped or truncated asset fails even if the file is served
+  # alongside it.
+  TRUFFLEHOG_SHA256: "b2460688116f29ce33f1afe16d14fef3fa3db928e74ba55a6c9fed392c60ad69"
+
+jobs:
+  secrets:
+    name: secrets (trufflehog)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      # Passed through env rather than inlined into `run`, so the ref never becomes
+      # part of a shell command string.
+      PR_BASE_REF: ${{ github.base_ref }}
+      PUSH_BEFORE: ${{ github.event.before }}
+    steps:
+      - name: Check out full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install TruffleHog (checksum-verified)
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          asset="trufflehog_${TRUFFLEHOG_VERSION}_linux_amd64.tar.gz"
+          base_url="https://github.com/trufflesecurity/trufflehog/releases/download/v${TRUFFLEHOG_VERSION}"
+          curl -fsSLo "$asset" "$base_url/$asset"
+          curl -fsSLo trufflehog_checksums.txt "$base_url/trufflehog_${TRUFFLEHOG_VERSION}_checksums.txt"
+          # Verify twice: against the sha256 pinned in this workflow's env, and against
+          # the release's published checksums file. Both must agree with the tarball.
+          echo "${TRUFFLEHOG_SHA256}  ${asset}" | sha256sum -c --strict -
+          grep " ${asset}\$" trufflehog_checksums.txt > "$asset.sha256" || true
+          if [ ! -s "$asset.sha256" ]; then
+            echo "::error::no checksum entry for ${asset} in trufflehog_checksums.txt"
+            exit 1
+          fi
+          sha256sum -c "$asset.sha256"
+          tar -xzf "$asset" trufflehog
+          mkdir -p "$RUNNER_TEMP/bin"
+          install -m 0755 trufflehog "$RUNNER_TEMP/bin/trufflehog"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/bin/trufflehog" --version
+
+      - name: Scan working tree for secrets
+        run: |
+          # `set +e` on purpose: trufflehog exits 183 when it finds something, and the
+          # findings report below needs to run before the step fails.
+          set -uo pipefail
+          set +e
+          results="$RUNNER_TEMP/trufflehog-tree.jsonl"
+          log="$RUNNER_TEMP/trufflehog-tree.log"
+
+          # Scan exactly the tracked files and nothing else. Do NOT scan `.` with an
+          # --exclude-paths / --exclude-globs file: every line of those is an unanchored
+          # regex, so `bin` also hides `cmd/binder.env` and `.git` also hides `.github/`.
+          # Listing the files with `git ls-files -z` keeps the scan out of .git (and out
+          # of any local build output) without hiding tracked files.
+          tracked=()
+          while IFS= read -r -d '' file; do
+            tracked+=("$file")
+          done < <(git ls-files -z)
+          if [ "${#tracked[@]}" -eq 0 ]; then
+            echo "::error::git ls-files listed no files to scan"
+            exit 2
+          fi
+          echo "scanning ${#tracked[@]} tracked files"
+
+          trufflehog filesystem --json --no-update --no-verification --fail \
+            -- "${tracked[@]}" > "$results" 2> "$log"
+          rc=$?
+          case "$rc" in
+            0)   echo "ok: no secrets found in the tracked files" ;;
+            183) ;; # findings; reported below
+            *)   echo "::error::trufflehog failed (exit $rc)"
+                 tail -n 5 "$log"
+                 exit 2 ;;
+          esac
+
+          if [ -s "$results" ]; then
+            echo "::error::possible secret(s) found in the tracked files"
+            echo "detector, file:line:"
+            jq -r '"  \(.DetectorName)\t\((.SourceMetadata.Data.Filesystem.file // "?") | sub("^\\./"; "")):\(.SourceMetadata.Data.Filesystem.line // "?")"' "$results"
+            echo "Remove the value from the file. If it was real, rotate it and move it to 1Password or AWS Secrets Manager."
+            exit 1
+          fi
+
+      - name: Resolve commit range
+        id: range
+        run: |
+          set -uo pipefail
+          base=""
+          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
+            if [ -z "${PR_BASE_REF:-}" ]; then
+              echo "::error::pull_request event without github.base_ref"
+              exit 2
+            fi
+            # fetch-depth: 0 normally brings every branch; make sure the base ref exists.
+            # A failure here is not fatal: the check below falls back to the full history.
+            if ! git rev-parse --verify -q "refs/remotes/origin/${PR_BASE_REF}^{commit}" > /dev/null; then
+              git fetch --no-tags --quiet origin "+refs/heads/${PR_BASE_REF}:refs/remotes/origin/${PR_BASE_REF}" \
+                || echo "::warning::could not fetch origin/${PR_BASE_REF}; will scan the full history"
+            fi
+            base="origin/${PR_BASE_REF}"
+          elif [ "${GITHUB_EVENT_NAME}" = "push" ]; then
+            # `before` is all zeros for a new branch or a tag push.
+            if [[ -n "${PUSH_BEFORE:-}" && ! "${PUSH_BEFORE}" =~ ^0+$ ]]; then
+              base="$PUSH_BEFORE"
+            fi
+          fi
+
+          if [ -n "$base" ] && git rev-parse --verify -q "${base}^{commit}" > /dev/null; then
+            echo "base=${base}" >> "$GITHUB_OUTPUT"
+            echo "Scanning commits ${base}..HEAD"
+          else
+            echo "base=" >> "$GITHUB_OUTPUT"
+            echo "No usable base ref; scanning the full history (git log -p --all)"
+          fi
+
+      - name: Scan commit range for secrets
+        env:
+          BASE_REF: ${{ steps.range.outputs.base }}
+        run: |
+          # `set +e` on purpose: trufflehog exits 183 when it finds something, and the
+          # findings report below needs to run before the step fails.
+          set -uo pipefail
+          set +e
+          results="$RUNNER_TEMP/trufflehog-range.jsonl"
+          log="$RUNNER_TEMP/trufflehog-range.log"
+
+          if [ -n "${BASE_REF}" ]; then
+            label="commits ${BASE_REF}..HEAD"
+            git log -p --no-color --no-ext-diff "${BASE_REF}..HEAD" \
+              | trufflehog stdin --json --no-update --no-verification --fail > "$results" 2> "$log"
+            rc=${PIPESTATUS[1]}
+          else
+            label="full history"
+            git log -p --all --no-color --no-ext-diff \
+              | trufflehog stdin --json --no-update --no-verification --fail > "$results" 2> "$log"
+            rc=${PIPESTATUS[1]}
+          fi
+
+          case "$rc" in
+            0)   echo "ok: no secrets found in ${label}" ;;
+            183) ;; # findings; reported below
+            *)   echo "::error::trufflehog failed (exit $rc)"
+                 tail -n 5 "$log"
+                 exit 2 ;;
+          esac
+
+          if [ -s "$results" ]; then
+            echo "::error::possible secret(s) found in ${label}"
+            if [ -n "${BASE_REF}" ]; then
+              # stdin results carry no file, so re-scan each commit to say where.
+              echo "detector, commit, files touched:"
+              for c in $(git rev-list --reverse "${BASE_REF}..HEAD"); do
+                hits=$(git show --no-color --no-ext-diff "$c" \
+                  | trufflehog stdin --json --no-update --no-verification 2> /dev/null \
+                  | jq -r '.DetectorName' | sort -u | paste -sd, -)
+                if [ -n "$hits" ]; then
+                  echo "  ${hits}	$(git rev-parse --short "$c") \"$(git log -1 --format=%s "$c")\"	$(git show --name-only --format= "$c" | paste -sd' ' -)"
+                fi
+              done
+            else
+              echo "detector:"
+              jq -r '"  \(.DetectorName)"' "$results" | sort -u
+            fi
+            echo "Removing it in a later commit does not help: it is still in history. Rotate it if it was real."
+            exit 1
+          fi
+
+  sast:
+    name: sast (semgrep)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      # semgrep/semgrep:latest, resolved from the registry with:
+      #   token=$(curl -fsSL "https://auth.docker.io/token?service=registry.docker.io&scope=repository:semgrep/semgrep:pull" | jq -r .token)
+      #   curl -fsSI -H "Authorization: Bearer $token" \
+      #     -H "Accept: application/vnd.oci.image.index.v1+json" \
+      #     "https://registry-1.docker.io/v2/semgrep/semgrep/manifests/latest"
+      # Semgrep runs through `docker run` instead of a job-level `container:` because the
+      # image is Alpine-based (musl, no glibc), so the Node.js runtime the runner injects
+      # for JavaScript actions such as actions/checkout cannot execute inside it. The
+      # checkout therefore happens on the runner, and the pinned image scans the mounted
+      # workspace.
+      SEMGREP_IMAGE: semgrep/semgrep@sha256:0c8dfa7aa1ca8c50233ec9110e8cd88d139dedd603d56507493f74c6f4b3e062
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Rulesets: p/default is what ~/.claude/scripts/scan-sast.sh runs locally; the
+      # other four extend it to this repo's Go code, the web/ TypeScript, the Dockerfile
+      # and the workflow files themselves. `--error` fails the job on any finding, and
+      # the repo's `.semgrepignore` keeps vendored dependencies and build output out of
+      # the scan.
+      # Accepted findings: inline `nosemgrep: <rule-id>` with a reason, listed in the PR
+      # description. Nothing else may suppress a finding.
+      - name: Run Semgrep
+        run: |
+          # The workspace is mounted read-only: Semgrep must never write into the
+          # checkout. Its own state (rules cache, settings, temp files) lives in the
+          # container's $HOME and /tmp, which are writable and thrown away with the
+          # container.
+          docker run --rm \
+            --volume "${GITHUB_WORKSPACE}:/src:ro" \
+            --workdir /src \
+            "${SEMGREP_IMAGE}" \
+            semgrep scan \
+              --config p/default \
+              --config p/golang \
+              --config p/typescript \
+              --config p/dockerfile \
+              --config p/github-actions \
+              --error --metrics=off

@@ -1,0 +1,77 @@
+# syntax=docker/dockerfile:1
+
+# ThreatTracker image, built in three stages:
+#   1. web-build   node:<Active LTS>-alpine   builds the Vite/React front end into web/dist
+#   2. go-build    golang:1.27-alpine         embeds web/dist and links one static binary
+#   3. final       distroless/static:nonroot  runs that binary
+#
+# The final image is distroless: it has no shell, no package manager and no
+# libc (the binary is built with CGO_ENABLED=0), so `docker exec ... sh` will
+# not work and there is no HEALTHCHECK here -- Compose defines the health check
+# (it runs the binary's own `healthcheck` subcommand). Debug with
+# `docker run --entrypoint /threattracker <image> version`, or a debug image.
+#
+# Every FROM is pinned to a multi-arch index digest (linux/amd64 + linux/arm64
+# are present in all three). To refresh a pin:
+#   docker buildx imagetools inspect node:26-alpine
+# or the registry manifest call:
+#   curl -sI -H "Accept: application/vnd.oci.image.index.v1+json" \
+#     https://gcr.io/v2/distroless/static/manifests/nonroot
+
+# ---------------------------------------------------------------------------
+# Stage 1: build the front end. `npm run build` writes web/dist, which the Go
+# stage embeds; web/dist is git-ignored, so it must be produced here.
+# ---------------------------------------------------------------------------
+FROM node:26-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS web-build
+
+WORKDIR /src/web
+
+# Manifest + lockfile first, so editing sources does not reinstall dependencies.
+COPY web/package.json web/package-lock.json ./
+RUN npm ci
+
+COPY web/ ./
+RUN npm run build
+
+# ---------------------------------------------------------------------------
+# Stage 2: build the Go binary with the front end embedded.
+# ---------------------------------------------------------------------------
+FROM golang:1.27-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS go-build
+
+# Stamped into the binary via -ldflags -X main.version (see `threattracker version`).
+ARG VERSION=dev
+
+WORKDIR /src
+
+# Module graph first, so editing sources does not redownload modules. go.sum
+# arrives with the source copy below (go mod download works from go.mod alone
+# and records any hash that go.sum does not have yet).
+COPY go.mod ./
+RUN go mod download
+
+COPY . .
+
+# Take the built assets from stage 1. .dockerignore excludes any local web/dist,
+# so a stale build cannot be picked up by mistake.
+COPY --from=web-build /src/web/dist ./web/dist
+
+RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/threattracker ./cmd/threattracker
+
+# ---------------------------------------------------------------------------
+# Stage 3: runtime. Only the binary is added to the distroless base.
+# ---------------------------------------------------------------------------
+FROM gcr.io/distroless/static:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+
+LABEL org.opencontainers.image.source="https://github.com/theomegabit/threat-tracker" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.title="threattracker"
+
+COPY --from=go-build /out/threattracker /threattracker
+
+# nonroot in the distroless password file.
+USER 65532:65532
+
+EXPOSE 8443
+
+ENTRYPOINT ["/threattracker"]
+CMD ["web"]

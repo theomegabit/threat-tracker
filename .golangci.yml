@@ -1,0 +1,33 @@
+version: "2"
+
+run:
+  timeout: 5m
+
+linters:
+  default: none
+  enable:
+    - govet
+    - staticcheck
+    - errcheck
+    - ineffassign
+    - unused
+    - gosec
+    - bodyclose
+    - revive
+  exclusions:
+    paths:
+      - web/node_modules
+      - web/dist
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/theomegabit/threat-tracker
+  exclusions:
+    paths:
+      - web/node_modules
+      - web/dist

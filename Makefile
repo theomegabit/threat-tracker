@@ -1,0 +1,141 @@
+# ThreatTracker — developer and operator entry points.
+#
+# Every target has a trailing "## " comment and `make help` lists those.
+# `.SHELLFLAGS` is declared for GNU make 3.82+, but macOS ships 3.81, which
+# ignores it. No recipe relies on those flags: every multi-command recipe
+# either chains its commands with `&&` or sets `set -euo pipefail` itself, so
+# a failure always fails the target on 3.81 and 4.x alike.
+
+SHELL := /usr/bin/env bash
+.SHELLFLAGS := -eu -o pipefail -c
+.DEFAULT_GOAL := help
+
+VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo 0.0.0-dev)
+IMAGE ?= ghcr.io/theomegabit/threat-tracker
+
+GO_BUILD := CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(VERSION)" -o bin/threattracker ./cmd/threattracker
+
+.PHONY: help web build lint image sbom scan noshell \
+        init up unlock down logs restart backup \
+        config-validate config-show security-check require-compose
+
+help: ## Show this help
+	@echo "ThreatTracker targets:"
+	@echo
+	@awk 'BEGIN { FS = ":.*?## " } /^[a-zA-Z0-9_.-]+:.*?## / { printf "  %-16s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
+
+# ── Build ─────────────────────────────────────────────────────────────────
+
+web: ## Build the front end into web/dist (needed before go build)
+	cd web && npm ci && npm run build
+
+build: web ## Build bin/threattracker with the web assets embedded
+	mkdir -p bin && $(GO_BUILD)
+
+lint: ## Run Go and front-end linters and the TypeScript type check
+	golangci-lint run ./... && \
+	cd web && npm run lint && \
+	npm run typecheck
+
+image: ## Build the container image, tagged with the current version
+	docker build --build-arg VERSION=$(VERSION) -t $(IMAGE):$(VERSION) .
+
+sbom: ## Write an SPDX JSON SBOM for the image to sbom.spdx.json
+	syft $(IMAGE):$(VERSION) -o spdx-json=sbom.spdx.json
+
+scan: ## Fail on CRITICAL/HIGH image vulnerabilities that have a fix
+	trivy image --exit-code 1 --severity CRITICAL,HIGH --ignore-unfixed $(IMAGE):$(VERSION)
+
+# "No shell" is only proved by the *right* failure: docker missing, the image
+# missing, or a successful `sh -c true` must all fail this target rather than
+# look like a pass.
+noshell: ## Succeed only if the image has no shell
+	@set -u; \
+	image="$(IMAGE):$(VERSION)"; \
+	if ! command -v docker >/dev/null 2>&1; then \
+		echo "noshell: error: docker is not on PATH; cannot test $$image" >&2; \
+		exit 1; \
+	fi; \
+	if ! docker image inspect "$$image" >/dev/null 2>&1; then \
+		echo "noshell: error: image $$image not found, run make image first" >&2; \
+		exit 1; \
+	fi; \
+	out=$$(mktemp) || exit 1; \
+	trap 'rm -f "$$out"' EXIT INT TERM; \
+	rc=0; \
+	docker run --rm --entrypoint sh "$$image" -c true >"$$out" 2>&1 || rc=$$?; \
+	if [ "$$rc" -eq 0 ]; then \
+		echo "failed: image $$image has a shell" >&2; \
+		exit 1; \
+	fi; \
+	if [ "$$rc" -eq 126 ] || [ "$$rc" -eq 127 ] || \
+	   grep -qiE 'executable file not found|no such file or directory' "$$out"; then \
+		echo "ok: image has no shell"; \
+		exit 0; \
+	fi; \
+	echo "noshell: error: could not tell whether $$image has a shell (docker exited $$rc):" >&2; \
+	sed 's/^/  /' "$$out" >&2; \
+	exit 1
+
+# ── Operations ────────────────────────────────────────────────────────────
+
+init: ## Choose where secrets live (P0: prints the config line only)
+	./scripts/init.sh
+
+up: require-compose ## Start the stack, then unlock secrets
+	@set -euo pipefail; \
+	if ! bind=$$(./scripts/read-bind.sh); then \
+		echo "up: scripts/read-bind.sh failed; not starting the stack" >&2; \
+		exit 1; \
+	fi; \
+	set -- $$bind; \
+	if [ "$$#" -ne 2 ]; then \
+		printf 'up: scripts/read-bind.sh returned an unusable "ADDR PORT": %s\n' "$$bind" >&2; \
+		exit 1; \
+	fi; \
+	addr=$$1; port=$$2; \
+	if [ -z "$$addr" ] || [ -z "$$port" ]; then \
+		printf 'up: scripts/read-bind.sh returned an empty address or port (addr=%s port=%s)\n' "$$addr" "$$port" >&2; \
+		exit 1; \
+	fi; \
+	if [ "$$addr" = "0.0.0.0" ]; then \
+		printf '\n!!! WARNING: server.bind_addr is 0.0.0.0.\n!!! The UI will listen on every interface, not just this Mac.\n!!! Set server.bind_addr to 127.0.0.1 or a VPN address in\n!!! config/threattracker.yaml unless that is what you want.\n\n' >&2; \
+	fi; \
+	export TT_BIND_ADDR="$$addr" TT_PORT="$$port"; \
+	echo "Publishing on $$addr:$$port"; \
+	docker compose up -d
+	@$(MAKE) unlock
+
+unlock: ## Reload startup secrets after a worker restart (P0: stub)
+	./scripts/unlock.sh
+
+down: require-compose ## Stop the stack
+	docker compose down
+
+logs: require-compose ## Follow service logs
+	docker compose logs --follow --tail=200
+
+restart: require-compose ## Restart the stack
+	docker compose restart
+
+backup: ## Dump the database to ./backups (later card)
+	@echo "backup: arrives in P1 (DB card)" >&2; exit 1
+
+config-validate: ## Check config/threattracker.yaml (later card)
+	@if [ -x bin/threattracker ]; then exec bin/threattracker config validate; fi; \
+	echo "config-validate: arrives in P1 (config card)" >&2; exit 1
+
+config-show: ## Print the effective config, secrets as references (later card)
+	@if [ -x bin/threattracker ]; then exec bin/threattracker config show; fi; \
+	echo "config-show: arrives in P1 (config card)" >&2; exit 1
+
+security-check: ## Run the security suite (later card)
+	@echo "security-check: arrives in P6 (security suite)" >&2; exit 1
+
+# ── Helpers ───────────────────────────────────────────────────────────────
+
+require-compose:
+	@if [ ! -f compose.yaml ]; then \
+		echo "compose.yaml arrives in P1 (compose card)" >&2; \
+		exit 1; \
+	fi
