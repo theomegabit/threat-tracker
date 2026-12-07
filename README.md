@@ -1,2 +1,561 @@
-# threat-tracker
-A containerized threat tracker tool with a functional dashboard and intake settings for keeping track of interesting events, threat campaigns, threat actors, etc. 
+# ThreatTracker
+
+**Your own threat-intelligence newsroom.** ThreatTracker watches the security news and data sources you pick, works out which stories are about the same threat, pulls out the details a researcher needs, and puts it all on one dashboard you arrange yourself. It runs on your own machine in Docker.
+
+> **Status: pre-alpha, design stage.** No code has been written yet. This README describes the product as it is designed. Commands and options shown here are the planned interface and may change before the first release.
+
+---
+
+## What is ThreatTracker?
+
+ThreatTracker is a self-hosted web app for people who need to stay on top of emerging cyber threats: security researchers, threat-intel analysts, SOC and incident-response staff, and anyone who follows vulnerabilities and attacks closely.
+
+### The problem it solves
+
+New threats surface across dozens of places at once: vendor security advisories, government alerts such as CISA's, vulnerability databases, research blogs, and posts on Reddit, Hacker News, Mastodon, Bluesky and X. Keeping up means:
+- checking many sites and feeds by hand,
+- reading the same story five times from five outlets,
+- copying CVE numbers and indicators of compromise (IPs, domains, file hashes) out of articles,
+- guessing which threats are actually spreading and which are noise.
+
+### What it does for you
+
+1. **Collects.** You give it the sources you trust: RSS and Atom feeds, security APIs, and the built-in feeds for known exploited vulnerabilities (CISA KEV), CVEs (NVD), GitHub security advisories and exploit likelihood (EPSS). It checks each one on the schedule you set, from every minute to once a week.
+2. **Understands.** For every new article or advisory it pulls out:
+   - which vulnerabilities are involved (CVE IDs), how severe they are (CVSS), how likely they are to be exploited (EPSS), and whether they are known to be exploited (KEV);
+   - which vendors and products are affected;
+   - which threat actors or campaigns are named, and which MITRE ATT&CK techniques are described;
+   - the indicators of compromise: IP addresses, domains, URLs, file hashes, processes, registry keys, crypto wallets and locations.
+3. **De-duplicates and groups.** Five outlets covering the same exploited vulnerability become **one threat** with five sources, not five separate headlines. You choose whether threats are grouped by CVE and headline similarity, or by threat actor and campaign.
+4. **Shows where people are talking.** For each threat it can look up discussion on Hacker News, Reddit, Bluesky, Mastodon, X and the web, so you can see what is gaining attention.
+5. **Puts it on your dashboard.** You build tabs of widgets and arrange them by dragging and resizing. Some examples:
+   - "new threats in the last 24 hours"
+   - "known exploited vulnerabilities added this week"
+   - "top threats by number of sources"
+   - "activity by threat actor"
+   - "hits on my watchlist"
+
+   Any count can be clicked open to the list of threats behind it. Each threat links to its original sources.
+6. **Tracks the indicators you care about.** In the **IOC Tracker** you submit IP addresses, domains, URLs, email addresses or file hashes, one at a time or pasted in bulk from a report. ThreatTracker:
+   - checks them against everything in your feeds;
+   - looks them up in public threat-intel and web sources you enable, such as abuse.ch, AlienVault OTX, AbuseIPDB, GreyNoise, Shodan, certificate transparency and web search;
+   - re-checks on a schedule and tells you when something changes or when an indicator appears in a new story.
+7. **Optionally summarizes.** If you connect an AI provider with your own API key, it can write a short summary of each threat. This is off unless you turn it on.
+
+ThreatTracker has two main views:
+
+| View | What it's for |
+|---|---|
+| **Dashboard** | The big picture: your widgets, arranged across as many tabs as you like. |
+| **IOC Tracker** | Investigation: the indicators you have submitted, what public sources say about each one, and what has changed. |
+
+### What using it looks like
+
+You open the dashboard in your browser in the morning.
+- The **Overview** tab shows 14 new threats in the last 24 hours, and that 2 vulnerabilities were added to CISA's known-exploited list.
+- You click the top threat, a remotely exploitable flaw in a VPN appliance. You see:
+  - that 6 sources reported it,
+  - its CVSS and EPSS scores, and that it is on the KEV list,
+  - the threat actor linked to it,
+  - an indicator line reading `IOCs: 23 IPs · 4 domains · 6 hashes`, which you expand and export for your detection team,
+  - threads about it on Reddit and Hacker News.
+- Your **Watchlist** tab lights up, because one of the affected vendors is on your list.
+
+Later, a colleague forwards a phishing email.
+- You paste its text into the **IOC Tracker**. It picks out a sender address, two domains and a URL, shows them defanged, and asks you to confirm before saving.
+- For one of the domains you see:
+  - it already appeared in two articles in your feeds last week,
+  - URLhaus lists it as a malware distribution site,
+  - its certificate was issued three days ago, alongside four sibling subdomains,
+  - a Reddit thread discusses the campaign.
+- You track the new subdomains with one click.
+- Two days later the tracker flags a change: one of them now shows up in ThreatFox.
+
+### What it is not
+
+- **Not a hosted service.** You run it yourself. Your data, keys and reading habits stay on your machine.
+- **Not a SIEM or detection tool.** It does not ingest your logs or block anything. It tells you what is happening in the wider threat landscape.
+- **Not a full threat-intelligence platform** like MISP or OpenCTI. It is a fast, personal tracker for staying current. Indicators can be exported (CSV, STIX 2.1) into those tools.
+- **Not tied to any paid service.** It works with free sources out of the box. Paid APIs (X, some web-search providers, AI models) are optional, off by default, and capped.
+
+---
+
+## Contents
+
+- [What is ThreatTracker?](#what-is-threattracker)
+- [Features](#features)
+- [How it works](#how-it-works)
+- [Security model](#security-model)
+- [Quick start (planned)](#quick-start-planned)
+- [Secrets](#secrets)
+- [Configuration](#configuration)
+- [Sources](#sources)
+- [Integrations](#integrations)
+- [AI / LLM providers](#ai--llm-providers)
+- [Dashboard and widgets](#dashboard-and-widgets)
+- [IOC Tracker](#ioc-tracker)
+- [Data and retention](#data-and-retention)
+- [Testing](#testing)
+- [Roadmap](#roadmap)
+- [Contributing](#contributing)
+- [Reporting a vulnerability](#reporting-a-vulnerability)
+- [License](#license)
+
+---
+
+## Features
+
+- **Your sources, your schedule.** Add any RSS, Atom or JSON Feed, or a JSON API. Set each source's poll interval anywhere from 1 minute to 1 week.
+- **Built-in security feeds:**
+  - CISA Known Exploited Vulnerabilities (KEV)
+  - NVD CVE API
+  - GitHub Security Advisories
+  - FIRST EPSS scores
+- **Extraction**:
+  - CVEs, CVSS, EPSS and the KEV flag
+  - Affected vendors and products
+  - MITRE ATT&CK techniques
+  - Threat actors and campaigns, with aliases folded together
+  - IOCs: IPs, domains, URLs, hashes, processes and files, registry keys, wallets, ASNs and locations
+- **IOCs that stay out of the way.** Each item shows a one-line summary such as `IOCs: 52 IPs · 14 domains · 7 processes · 3 locations`.
+  - Click it to expand grouped, defanged lists.
+  - Copy values, or pivot to every item that mentions an indicator.
+  - Export as CSV or STIX 2.1.
+- **IOC Tracker.** Submit and track your own indicators: emails, domains, IPs, URLs and hashes.
+  - They are cross-checked against your feeds.
+  - They are looked up passively in public sources you enable.
+  - They are re-checked on a schedule, with a history of what changed.
+- **Grouping.** Related stories collapse into one threat. Switch between grouping by CVE and title similarity, by threat actor or campaign, or no grouping.
+- **"Where people are talking."** Optional lookups on Hacker News, Reddit, Bluesky, Mastodon, X and web search show discussion for each threat.
+- **Customizable dashboard.**
+  - Drag, resize, add and remove widgets across multiple tabs.
+  - Light, dark and auto themes.
+  - Preset tab layouts to start from.
+- **One config file.** Every setting, including your dashboard layout, lives in a single YAML file. Edit it in the UI or by hand; both stay in sync.
+- **Your choice of secret storage.** 1Password (default), macOS Keychain, AWS Secrets Manager, encrypted values in the config file, or plain files.
+- **Optional AI summaries.** Bring your own key for Anthropic, OpenAI, xAI (Grok), Google Gemini or any OpenAI-compatible endpoint (including a local Ollama). Off by default.
+- **Secure by default.** Built to be safe even if exposed:
+  - one published port, bound to localhost
+  - no shells in the images
+  - read-only containers
+  - least-privilege database roles
+  - every outbound request goes through an SSRF-filtering proxy
+
+## How it works
+
+```
+fetch → parse → normalize → dedupe → extract → link & group → enrich → live update
+```
+
+1. A **worker** polls each enabled source on its own interval. It uses conditional requests (`ETag` / `If-Modified-Since`), jitter and exponential backoff, and respects `Retry-After`.
+2. Entries are normalized, sanitized to plain text, and deduplicated by canonical URL and content hash.
+3. The **extraction** engine refangs text (`hxxp`, `[.]`), then finds CVEs, ATT&CK technique IDs, known threat actors and campaigns, and IOCs. Private and reserved IPs, benign domains and other false positives are filtered out.
+4. Items are linked to **keys**: CVE IDs, actor and campaign names, and title-similarity clusters. Grouping happens when a list is queried, so switching modes is instant.
+5. **Enrichment** adds CVSS, CWE, affected products, EPSS and KEV status. Enabled integrations add discussion links.
+6. Open dashboards update live over server-sent events.
+
+### Architecture
+
+```
+ Browser
+   │  HTTPS, 127.0.0.1:8443 by default
+   ▼
+┌──────────────┐   internal network, no internet   ┌──────────────┐
+│ web          │◄─────────────────────────────────►│ postgres     │
+│ API + UI     │                                   │ no published │
+│ no egress    │                                   │ port         │
+└──────┬───────┘                                   └──────▲───────┘
+       │ reads/writes                                     │
+       ▼                                           ┌──────┴───────┐
+ config/threattracker.yaml ──── read-only ───────► │ worker       │
+                                                   │ polling,     │
+                                                   │ extraction,  │
+                                                   │ integrations │
+                                                   └──────┬───────┘
+                                                          │ internal network
+                                                   ┌──────▼───────┐
+                                                   │ egress-proxy │──► Internet (80/443 only)
+                                                   └──────────────┘
+```
+
+| Service | Role | Published ports | Internet access |
+|---|---|---|---|
+| `web` | Serves the UI and API, handles sign-in, reads and writes the config file | `127.0.0.1:8443` only | None |
+| `worker` | Polling, extraction, grouping, enrichment, integrations, retention | None | Only through `egress-proxy` |
+| `egress-proxy` | [Smokescreen](https://github.com/stripe/smokescreen) SSRF-filtering proxy, the only path out | None | Yes |
+| `postgres` | Collected data, runtime state, job queue | None | None |
+
+**Stack**:
+- **Backend:** Go, one static binary with `web` and `worker` roles.
+- **Frontend:** React and TypeScript, with react-grid-layout.
+- **Storage and jobs:** PostgreSQL 17, with [River](https://riverqueue.com) for jobs. There is no Redis or message broker.
+
+## Security model
+
+ThreatTracker is meant to run on a laptop or behind a VPN, but it is built as if it were on the public internet.
+
+- **Minimal exposure.**
+  - One HTTPS port, bound to `127.0.0.1` by default.
+  - No plain HTTP, no admin port and no debug endpoints.
+  - The database and proxy are on internal Docker networks with no published ports.
+- **Hardened containers.**
+  - Distroless images with no shell or package manager.
+  - Run as non-root, with a read-only root filesystem.
+  - All Linux capabilities dropped, `no-new-privileges` set, and resource limits on every service.
+  - The Docker socket is never mounted.
+- **Egress control.**
+  - The `web` service cannot reach the internet at all.
+  - The `worker` can reach it only through the egress proxy. The proxy blocks private, loopback, link-local and cloud-metadata addresses (after DNS resolution, so DNS rebinding does not get past it) and allows only ports 80 and 443.
+  - That block list is not configurable.
+  - An optional domain allowlist can lock egress down further.
+- **Sign-in.**
+  - Username and password (argon2id) plus passkeys (WebAuthn), as a second factor or on their own.
+  - First-run setup requires a one-time token printed to the server log.
+  - Sessions use `__Host-` cookies (`Secure`, `HttpOnly`, `SameSite=Strict`).
+  - Backoff after failed attempts.
+- **Least-privilege database roles.** Separate roles for migrations, the web service and the worker, each limited to the tables it needs.
+- **Passive indicator lookups.** The IOC Tracker never connects to an indicator's own host. Indicators are only sent to lookup services you enable, and only if you mark them as shareable.
+- **Untrusted content stays untrusted.**
+  - Feed HTML is sanitized to text.
+  - Remote images are never loaded, so feeds cannot plant tracking pixels.
+  - Outbound links use `noopener noreferrer`, and the strict `Referrer-Policy` keeps your instance URL private.
+  - IOCs are shown defanged and are never clickable.
+  - LLM output is schema-checked data; the model never gets tools.
+- **Strict HTTP headers.**
+  - A CSP with no inline scripts and no third-party origins.
+  - HSTS, `frame-ancestors 'none'`, and a deny-all `Permissions-Policy`.
+- **Audit log.** An append-only record of sign-ins, configuration changes, secret changes and exports.
+- **Supply chain.** Images are pinned by digest, scanned in CI, shipped with an SBOM, and signed with cosign.
+
+## Quick start (planned)
+
+Requirements: Docker (Docker Desktop on macOS works), `make`, and whichever secret store you pick (for example the 1Password CLI, `op`).
+
+```bash
+git clone https://github.com/theomegabit/threat-tracker.git
+cd threat-tracker
+make init      # asks where to keep secrets and creates the startup secrets
+make up        # starts the stack and prints the one-time setup URL
+```
+
+Open `https://localhost:8443`, enter the setup token from the log, and create your account. Register a passkey. Then the first-run wizard offers to turn on the free built-in sources and a starter pack of feeds.
+
+Other commands:
+
+```bash
+make unlock            # reload startup secrets after a worker restart
+make logs              # follow service logs
+make config-validate   # check config/threattracker.yaml
+make backup            # dump the database to ./backups/
+make down              # stop everything
+```
+
+To reach it over a VPN, set `server.bind_addr` to your VPN interface address and `server.hostname` to the name you will use (passkeys are tied to that hostname), then run `make up` again.
+
+## Secrets
+
+`make init` asks where secrets should live, and the first-run wizard lets you test or change the choice:
+
+```
+Where should ThreatTracker keep secrets?
+  1) 1Password            (default; needs the op CLI and a service account)
+  2) macOS Keychain       (this Mac only)
+  3) AWS Secrets Manager  (needs AWS credentials or an IAM role)
+  4) Encrypted in the config file
+  5) Plain files in ./secrets (least secure; for testing)
+```
+
+The config file never contains a plain secret. A secret field holds one of these references:
+
+| Provider | Reference | Notes |
+|---|---|---|
+| 1Password | `op://ThreatTracker/Reddit/client_secret` | Read live by the worker through a read-only service account. |
+| macOS Keychain | `keychain://threattracker/reddit-client-secret` | Read on the host when the stack starts, because containers cannot reach the Keychain. Run `make unlock` after changing one. |
+| AWS Secrets Manager | `aws-sm://threattracker/reddit#client_secret` | Uses an IAM role or the AWS default credential chain. Static keys in config are refused. |
+| Encrypted in config | `sealed:v1:…` | A key you paste into the UI is encrypted straight away (see below). |
+| Plain file | `file:///run/secrets/reddit_client_secret` | For testing. |
+
+**How pasted keys are protected.** Values are sealed with a libsodium sealed box: X25519 key exchange with XSalsa20-Poly1305. The `web` service encrypts using only the worker's public key, so it can never decrypt what it stores. The worker's private key is kept in your chosen secret store and held only in memory. Secrets are never sent back to the browser, and logs redact them.
+
+## Configuration
+
+Everything you can configure lives in **one file**, `config/threattracker.yaml`. That covers:
+- server and TLS settings, sign-in policy and secrets
+- the network allowlist, retention and grouping
+- your watchlist, sources, integrations and LLM providers
+- your dashboards, including every widget's position and size
+
+The UI reads and writes the same file:
+- **Saving in the UI** rewrites the file atomically. Your comments are kept, and the last 10 versions are saved in `config/.history/`.
+- **Editing the file by hand** shows up in the UI within seconds, with no restart.
+- **An invalid edit** is rejected: the app keeps running on the last good version and shows you the error.
+- **Only server address/TLS settings and the secrets provider** need `make up` to take effect.
+
+The repository will ship `config/threattracker.example.yaml`, with every option commented, and a JSON Schema so editors such as VS Code can autocomplete and validate it.
+
+A few examples:
+
+```yaml
+# Keep items for 90 days (7d to 7y; default 1y)
+retention:
+  items: 90d
+  keep_watchlist_hits: true
+```
+
+```yaml
+# Add a feed, polled every 30 minutes (1m to 7d)
+sources:
+  - id: cisa-advisories
+    name: CISA Cybersecurity Advisories
+    type: feed
+    url: https://www.cisa.gov/cybersecurity-advisories/all.xml
+    enabled: true
+    interval: 30m
+    tags: [gov]
+    trust: 5          # 1-5, used in ranking
+```
+
+```yaml
+# Turn on Hacker News discussion lookups
+integrations:
+  hackernews:
+    enabled: true
+    interval: 1h
+    daily_cap: 1000
+```
+
+```yaml
+# Lock outbound traffic to a domain allowlist (off by default)
+network:
+  egress_allowlist:
+    enabled: true
+    domains: [www.cisa.gov, nvd.nist.gov]
+```
+
+```yaml
+# Watch for things you care about
+watchlist:
+  keywords: [ransomware]
+  vendors: [fortinet, ivanti]
+  cves: [CVE-2024-3400]
+  actors: [APT29]
+```
+
+## Sources
+
+| Type | What it reads |
+|---|---|
+| `feed` | RSS 0.9x/2.0, Atom, JSON Feed |
+| `cisa-kev` | CISA Known Exploited Vulnerabilities catalog |
+| `nvd-cve` | NVD CVE API 2.0 (recently changed CVEs) |
+| `github-advisories` | GitHub Security Advisories |
+| `json-api` | Any JSON endpoint, mapped with JSONPath (items, title, link, date, body) |
+
+Every source, including the built-ins, ships **disabled**, and you choose what to turn on. Each source has its own interval, tags, a trust weight, and an optional auth secret. A source that keeps failing is marked unhealthy in the Source health widget but keeps retrying with backoff.
+
+## Integrations
+
+Integrations add discussion links, social feeds and enrichment. **Every integration is disabled by default.** In the UI, turning one on reveals the fields it needs, its poll interval, a daily call cap, and a **Test** button. The same settings live under `integrations.<id>` in the config file. Nothing calls out until you turn it on.
+
+| Integration | Used for | Needs | Cost |
+|---|---|---|---|
+| Hacker News | Discussion | Nothing | Free ([API](https://hn.algolia.com/api)) |
+| Bluesky | Discussion, social feed | Nothing for search | Free ([docs](https://docs.bsky.app)) |
+| Mastodon | Discussion, social feed | Instance URL + access token | Free; limits set by each instance ([docs](https://docs.joinmastodon.org/methods/search/)) |
+| Reddit | Discussion | OAuth app (client ID + secret) | Free with limits for non-commercial use ([docs](https://www.reddit.com/wiki/api)) |
+| X | Discussion, social feed | Bearer token | Paid, per use ([pricing](https://docs.x.com/x-api/getting-started/pricing)) |
+| Web search: Brave | Discussion | API key | Paid, with a monthly credit ([pricing](https://api-dashboard.search.brave.com/documentation/pricing)) |
+| Web search: Tavily | Discussion | API key | Free tier, then paid ([pricing](https://docs.tavily.com/documentation/api-credits)) |
+| Web search: Exa | Discussion | API key | Free credits, then paid ([pricing](https://exa.ai/pricing)) |
+| Web search: SerpAPI | Discussion | API key | Free tier, then paid ([pricing](https://serpapi.com/pricing)) |
+| GeoLite2 | IP geolocation | MaxMind account + license key | Free with an account ([docs](https://dev.maxmind.com/geoip/geolite2-free-geolocation-data)) |
+| NVD API key | Higher NVD rate limits | API key | Free ([docs](https://nvd.nist.gov/developers/start-here)) |
+| GitHub token | Higher GitHub rate limits | Read-only token | Free |
+
+Prices change. The UI shows each integration's cost type and links to its current pricing page. A per-integration daily cap keeps paid usage predictable.
+
+## AI / LLM providers
+
+LLM features are optional and **every provider is disabled by default**. Nothing is sent anywhere until you do all three of these:
+1. Acknowledge that feed text will be sent to the provider.
+2. Turn on a provider. The UI prompts for its details, tests the key, and lists the models you can use.
+3. Turn on at least one feature.
+
+| Provider | Prompts for | Pricing |
+|---|---|---|
+| Anthropic (Claude) | API key, model | [pricing](https://platform.claude.com/docs/en/about-claude/pricing) |
+| OpenAI | API key, model, optional organization and project | [pricing](https://developers.openai.com/api/docs/pricing) |
+| xAI (Grok) | API key, model | [pricing](https://docs.grok.com/docs/models) |
+| Google Gemini | API key, model | [pricing](https://aistudio.google.com/docs/pricing) |
+| OpenAI-compatible | Base URL, model, optional key | Depends on the endpoint; free for a local Ollama or LM Studio |
+
+| Feature | What it does |
+|---|---|
+| `summaries` | A short summary for each threat group |
+| `extraction_review` | Reviews lower-confidence IOCs and actors |
+| `tagging` | Suggests tags |
+
+Each provider has a monthly token budget and an estimated spend shown on the Ops tab. Each feature has a daily cap. The model never gets tools, and its output must match a JSON schema or it is thrown away.
+
+A local endpoint on your own machine or network (for example `http://host.docker.internal:11434`) is normally blocked by the egress proxy. You can allow one exact host and port with `llm.providers.compatible.allow_private_endpoint`. This is the only exception to the private-address block.
+
+## Dashboard and widgets
+
+The dashboard is a grid of widgets across as many tabs as you like. Click **Edit layout** to drag and resize. Layouts are saved separately for desktop, tablet and phone.
+
+| Widget | Shows |
+|---|---|
+| Emerging threats | The newest items or groups, live |
+| Top list | Top N by newest, most discussed, CVSS, EPSS or number of sources |
+| Count | New threats in the last N hours, days or weeks; expands into a list of linked items |
+| Timeline | Items per hour or day, stacked by severity or source |
+| Severity breakdown | Counts by CVSS band |
+| KEV added | Known exploited vulnerabilities added today or this week |
+| Watchlist | Hits on your keywords, vendors, products, CVEs and actors |
+| CVE tracker | Pinned CVEs with CVSS, EPSS trend, KEV status and mentions |
+| Threat actor activity | Mentions by actor over time |
+| ATT&CK techniques | The most-mentioned techniques |
+| IOC summary | IOC counts by type and the newest indicators |
+| Social feed | Posts from your Bluesky, Mastodon or X queries |
+| Most discussed | Threats ranked by discussion across platforms |
+| Source health | Last success, errors, next poll and volume per source |
+| Tracked IOC hits | Your tracked indicators that appeared in new stories, or whose lookup results changed |
+
+**Preset tabs:** Overview, Vulnerabilities, Actors & campaigns, IOCs, Social chatter, Watchlist, Ops.
+
+**Item detail** shows, for each threat:
+- The source link and metadata, and a sanitized summary.
+- CVE details and threat context.
+- The collapsible IOC summary.
+- Other sources reporting the same threat.
+- A **Where people are talking** section for each enabled integration.
+- A **Track** button on every indicator, which sends it to the IOC Tracker.
+
+## IOC Tracker
+
+The IOC Tracker is the second main view. Use it for indicators you are investigating or want to keep watching.
+
+### Submitting indicators
+
+- Type a single value, or **paste any text**: an email, a report excerpt, a chat message. ThreatTracker refangs it (`hxxp`, `[.]`), detects each indicator and its type, drops private and reserved addresses, and shows a preview before anything is saved.
+- Import from CSV or STIX 2.1, or click **Track** on any indicator in a dashboard story.
+- Supported types:
+  - IPv4 and IPv6 addresses
+  - domains and URLs
+  - email addresses
+  - file hashes (MD5, SHA-1, SHA-256, SHA-512)
+  - ASNs and crypto wallets
+- Each indicator can have:
+  - tags, notes and a case name
+  - a re-check interval, from 1 hour to 30 days (default 24 hours)
+  - a **share** setting (below)
+
+### What you see for each indicator
+
+| Panel | Contents |
+|---|---|
+| In your feeds | Every collected story that mentions it. This is checked locally and nothing leaves your machine. |
+| Reputation and threat intel | One panel per enabled lookup source: verdict or score, tags, related malware or campaigns, first and last seen, and a link to the source's own page |
+| Infrastructure | Registration data (RDAP), certificates and subdomains from certificate transparency, passive DNS where available, and open ports and hostnames for IPs |
+| Breaches | For email addresses, breach history from Have I Been Pwned, if enabled |
+| Web mentions | Results from your web-search integration |
+| Discussion | Posts on Reddit, Hacker News, Bluesky, Mastodon or X that mention it |
+| History | Every re-check, with changes highlighted, for example "now listed on ThreatFox" |
+| Related indicators | IPs, subdomains and other indicators found in the results. Each has one-click **Track**; nothing is added automatically. |
+
+The list view shows every tracked indicator with:
+- "seen in N stories" and "flagged by N of M sources"
+- when it was last checked
+- a **changed** badge
+
+You can filter, bulk re-check, archive, and export to CSV or STIX 2.1. Changes and new mentions also show in the **Tracked IOC hits** dashboard widget.
+
+### Passive and private by design
+
+Looking up an indicator tells the lookup service what you are investigating. Touching the indicator directly can tip off whoever runs it. So:
+- **ThreatTracker never contacts the indicator itself.** It does not open URLs, ping or scan IPs, or query a domain's own name servers. It only asks the third-party services you have enabled, through the egress proxy.
+- **Sharing is off by default.** An indicator with *share* off is only checked against your own feeds. You decide, per indicator or per bulk paste, which ones may be sent to lookup services.
+- **DNS resolution is opt-in**, and it goes through a public DNS-over-HTTPS resolver.
+- **urlscan.io is used for search only.** URLs are never submitted for scanning, because submitted scans can be public.
+- **Every lookup source is disabled by default.** Each one shows its cost and has a daily cap.
+
+### Lookup sources
+
+Every source is off until you turn it on. Costs were checked on 2026-12-06 and change, so see each provider's pricing page.
+
+| Source | Indicator types | What it adds | Cost |
+|---|---|---|---|
+| [abuse.ch](https://auth.abuse.ch/) ThreatFox, URLhaus, MalwareBazaar | IP, domain, URL, hash | Malware families, distribution URLs, sample info | Free with limits (free key, fair use) |
+| [AlienVault OTX](https://otx.alienvault.com/api) | IP, domain, URL, hash, email | Pulses, related indicators, passive DNS | Free with limits |
+| [GreyNoise Community](https://www.greynoise.io/pricing) | IP | Is it an internet scanner or a known benign service? | Free with limits (small weekly allowance) |
+| [AbuseIPDB](https://www.abuseipdb.com/pricing) | IP | Abuse confidence score and reports | Free with limits, paid plans for more |
+| [Shodan InternetDB](https://internetdb.shodan.io/) | IP | Open ports, hostnames, known CVEs | Free for non-commercial use, no key |
+| [Shodan API](https://account.shodan.io/billing) | IP, domain | Full host details | Free with limits, then paid |
+| [VirusTotal](https://docs.virustotal.com/reference/public-vs-premium-api) | IP, domain, URL, hash | Antivirus engine verdicts and relations | Free with limits (non-commercial) |
+| [urlscan.io](https://urlscan.io/pricing/) | Domain, URL, IP, hash | Existing scans and screenshots (search only) | Free with limits, then paid |
+| [crt.sh](https://crt.sh/) | Domain | Certificates and subdomains | Free |
+| [RDAP](https://about.rdap.org/) | Domain, IP, ASN | Registration and network owner | Free with limits |
+| [Have I Been Pwned](https://haveibeenpwned.com/Subscription) | Email | Breaches the address appears in | Paid |
+| [Pulsedive](https://pulsedive.com/pricing) | IP, domain, URL | Risk score and linked threats | Free with limits, then paid |
+| [Hybrid Analysis](https://www.hybrid-analysis.com/docs/api/v2) | Hash | Existing sandbox reports | Free with limits |
+
+The web-search and discussion integrations from the dashboard also fill the Web mentions and Discussion panels.
+
+## Data and retention
+
+- Collected items, extracted data, accounts and the audit log are stored in PostgreSQL. Configuration is in the YAML file.
+- Item retention is configurable from **1 week to 7 years** (default 1 year). Items that match your watchlist are kept.
+- `make backup` writes a database dump. Back up `config/threattracker.yaml` along with it.
+
+## Testing
+
+ThreatTracker tests whole behaviours rather than small units:
+
+- **End-to-end tests** (Playwright against the real Docker Compose stack). They cover:
+  - first-run setup and passkeys
+  - each secrets provider
+  - adding sources and checking extracted results against a fixed set of feeds
+  - grouping modes
+  - dashboard layout persistence
+  - the UI ↔ config file round trip
+  - integration and LLM caps
+  - the IOC Tracker: bulk paste, local-only indicators making zero outbound calls, lookup change detection, and that the indicator's own host is never contacted
+  - retention
+- **Security tests** (`make security-check`). They cover:
+  - SSRF attempts, including DNS rebinding and redirects to private addresses
+  - a host port scan, and egress checks per container
+  - container hardening checks
+  - secret handling checks
+  - an OWASP ZAP baseline scan, image vulnerability scanning, and a header check
+- **Extraction accuracy:** a corpus of real advisories with hand-checked expected output, scored by precision and recall per IOC type.
+
+## Roadmap
+
+| Phase | Scope |
+|---|---|
+| 0 | Repository, CI, hardened image build and scanning |
+| 1 | Compose topology, database, config file system, sign-in, secrets |
+| 2 | Sources, scheduler, egress proxy, built-in connectors |
+| 3 | Extraction, enrichment, grouping, retention |
+| 4 | UI: tabs and grid, widgets, item detail, settings |
+| 5 | Integrations, LLM providers, and the IOC Tracker with its lookup sources |
+| 6 | End-to-end and security test suites, operator documentation |
+
+Later ideas:
+- Alerts on watchlist hits (Slack, email, push).
+- More source types: HTML pages, Telegram, newsletters.
+- Optional push ingestion.
+- A Helm chart and other cloud packaging.
+- Multiple users with roles.
+
+## Contributing
+
+The project is at the design stage and not yet accepting code contributions. Once the first phase lands, contribution guidelines will be added here. Issues with ideas and feedback on the design are welcome.
+
+## Reporting a vulnerability
+
+Please do not open a public issue for security problems. Use GitHub's **private vulnerability reporting** for this repository (Security tab → *Report a vulnerability*).
+
+## License
+
+To be decided before the first release.
