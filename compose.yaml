@@ -1,0 +1,220 @@
+name: threattracker
+
+services:
+  web:
+    build: .
+    image: threattracker:local
+    command: ["web"]
+    user: "65532:65532"
+    environment:
+      TT_LISTEN: ":8443"
+      TT_CONFIG: /config/threattracker.yaml
+    ports:
+      - "${TT_BIND_ADDR:?run make up to read server.bind_addr}:${TT_PORT:?run make up to read server.port}:8443"
+    volumes:
+      - "${TT_CONFIG_DIR:-./config}:/config:rw"
+      - "${TT_CERTS_DIR:-./certs}:/certs:ro"
+    networks: [frontend, backend]
+    dns: [192.0.2.53] # Block external DNS forwarding; Docker service names still use its embedded resolver.
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 128
+    mem_limit: 512m
+    cpus: 1.0
+    healthcheck:
+      test: ["CMD", "/threattracker", "healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 5s
+
+  worker:
+    build: .
+    image: threattracker:local
+    command: ["worker"]
+    user: "65532:65532"
+    environment:
+      TT_CONFIG: /config/threattracker.yaml
+      TT_DB_HOST: postgres
+      TT_DB_PORT: "5432"
+      TT_DB_NAME: threattracker
+      TT_DB_USER: tt_worker
+      TT_DB_PASSWORD_FILE: /run/secrets/db_tt_worker_password
+      TT_WORKER_HEALTH_LISTEN: 127.0.0.1:8081
+      HTTP_PROXY: http://egress-proxy:4750
+      HTTPS_PROXY: http://egress-proxy:4750
+      NO_PROXY: postgres,localhost,127.0.0.1
+      http_proxy: http://egress-proxy:4750
+      https_proxy: http://egress-proxy:4750
+      no_proxy: postgres,localhost,127.0.0.1
+    volumes:
+      - "${TT_CONFIG_DIR:-./config}:/config:ro"
+      - "${TT_SECRETS_DIR:-./run/secrets}:/run/secrets:ro"
+    networks: [backend, egress]
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      egress-proxy:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 128
+    mem_limit: 512m
+    cpus: 1.0
+    healthcheck:
+      test: ["CMD", "/threattracker", "healthcheck", "--worker"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 5s
+
+  migrate:
+    build: .
+    image: threattracker:local
+    command: ["migrate"]
+    user: "65532:65532"
+    environment:
+      TT_DB_HOST: postgres
+      TT_DB_PORT: "5432"
+      TT_DB_NAME: threattracker
+      TT_DB_USER: tt_migrate
+      TT_DB_PASSWORD_FILE: /run/secrets/db_tt_migrate_password
+    volumes:
+      - "${TT_SECRETS_DIR:-./run/secrets}:/run/secrets:ro"
+    networks: [backend]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 128
+    mem_limit: 512m
+    cpus: 1.0
+    healthcheck:
+      test: ["CMD", "/threattracker", "version"]
+      interval: 10s
+      timeout: 5s
+      retries: 2
+
+  postgres:
+    build: ./deploy/postgres
+    image: threattracker-postgres:local
+    user: "70:70"
+    environment:
+      POSTGRES_DB: threattracker
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_postgres_password
+      TT_SECRETS_DIR: /run/secrets
+    command: ["-c", "hba_file=/etc/postgresql/pg_hba.conf", "-c", "password_encryption=scram-sha-256"]
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - "${TT_SECRETS_DIR:-./run/secrets}:/run/secrets:ro"
+    networks: [backend]
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+      - /var/run/postgresql:rw,noexec,nosuid,size=16m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 256
+    mem_limit: 768m
+    cpus: 1.5
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "threattracker"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+
+  egress-proxy:
+    build: ./deploy/smokescreen
+    image: threattracker-smokescreen:local
+    command:
+      - "--listen-ip"
+      - "0.0.0.0"
+      - "--listen-port"
+      - "4750"
+      # Hard-coded on purpose (design §4.6): proxy config must not weaken SSRF protection;
+      # OrbStack maps host.docker.internal to 0.250.250.254, which Smokescreen treats as global.
+      - "--deny-range"
+      - "0.0.0.0/8"
+      - "--deny-range"
+      - "100.64.0.0/10"
+      - "--deny-range"
+      - "169.254.0.0/16"
+      - "--deny-range"
+      - "224.0.0.0/4"
+      - "--deny-range"
+      - "fc00::/7"
+      - "--deny-range"
+      - "fe80::/10"
+      - "--deny-range"
+      - "10.0.0.0/8"
+      - "--deny-range"
+      - "172.16.0.0/12"
+      - "--deny-range"
+      - "192.168.0.0/16"
+      - "--deny-range"
+      - "192.0.0.0/24"
+      - "--deny-range"
+      - "192.0.2.0/24"
+      - "--deny-range"
+      - "198.18.0.0/15"
+      - "--deny-range"
+      - "198.51.100.0/24"
+      - "--deny-range"
+      - "203.0.113.0/24"
+      - "--deny-range"
+      - "240.0.0.0/4"
+      - "--deny-range"
+      - "2001:db8::/32"
+      - "--deny-range"
+      - "100::/64"
+    user: "65532:65532"
+    restart: unless-stopped
+    networks: [egress, internet]
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 128
+    mem_limit: 256m
+    cpus: 0.5
+    healthcheck:
+      test: ["CMD", "/tcpcheck"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 5s
+
+networks:
+  frontend:
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false"
+  backend:
+    internal: true
+  egress:
+    internal: true
+  internet: {}
+
+volumes:
+  postgres-data:

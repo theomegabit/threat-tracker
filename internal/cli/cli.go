@@ -20,10 +20,10 @@ const usage = `usage: threattracker <command> [arguments]
 
 commands:
   web                  serve the web UI and API on TT_LISTEN (default ` + DefaultListen + `)
-  worker               run the background worker (not implemented yet)
+  worker               run the background worker
   migrate              apply database migrations
   migrate status       print the applied and pending schema migrations
-  healthcheck          request http://127.0.0.1:<port>/healthz and exit 0 on 200
+  healthcheck          request the local /healthz endpoint and exit 0 on 200
   config validate      validate the configuration file
   config show          print the effective configuration
   config env           print the resolved environment settings
@@ -40,6 +40,8 @@ environment:
   TT_DB_USER           Postgres role for migrate
   TT_DB_PASSWORD_FILE  file holding that role's password
   TT_DB_SSLMODE        libpq sslmode for migrate (default disable: the backend network is internal)
+  TT_CONFIG            configuration file for worker (default config/threattracker.yaml)
+  TT_WORKER_HEALTH_LISTEN worker health address (default 127.0.0.1:8081)
 
 Run "threattracker <command> -h" for details on a command.
 `
@@ -56,10 +58,10 @@ type command struct {
 // commands lists every command in usage order; a group precedes its members.
 var commands = []command{
 	{"web", "serve the web UI and API on TT_LISTEN (default " + DefaultListen + ")", nil},
-	{"worker", "run the background worker (not implemented yet, P1)", nil},
+	{"worker", "run the background worker", nil},
 	{"migrate", "apply database migrations, or print their status", []string{"status"}},
 	{"migrate status", "print the applied and pending schema migrations", nil},
-	{"healthcheck", "request http://127.0.0.1:<port>/healthz and exit 0 on 200", nil},
+	{"healthcheck", "request the local /healthz endpoint and exit 0 on 200", nil},
 	{"config", "inspect and validate the configuration", []string{"validate", "show", "env", "refs"}},
 	{"config validate", "validate the configuration file", nil},
 	{"config show", "print the effective configuration", nil},
@@ -134,7 +136,7 @@ func Run(args []string, version string, stdout, stderr io.Writer) int {
 		writef(stdout, "%s: %s\n", cmd.name, cmd.brief)
 		return 0
 	}
-	if len(rest) > 0 && !strings.HasPrefix(cmd.name, "config ") {
+	if len(rest) > 0 && !strings.HasPrefix(cmd.name, "config ") && cmd.name != "healthcheck" {
 		writef(stderr, "threattracker: %s: unexpected argument %q\n\n", cmd.name, rest[0])
 		writeString(stderr, usage)
 		return 2
@@ -146,8 +148,10 @@ func Run(args []string, version string, stdout, stderr io.Writer) int {
 		return 0
 	case "web":
 		return runWeb(logger)
+	case "worker":
+		return runWorker(logger)
 	case "healthcheck":
-		return runHealthcheck(stderr)
+		return runHealthcheck(rest, stderr)
 	case "config validate", "config show", "config env", "config refs":
 		return runConfig(cmd.name, rest, stdout, stderr)
 	case "migrate":

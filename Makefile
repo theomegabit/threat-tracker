@@ -15,7 +15,7 @@ IMAGE ?= ghcr.io/theomegabit/threat-tracker
 
 GO_BUILD := CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(VERSION)" -o bin/threattracker ./cmd/threattracker
 
-.PHONY: help web build lint image sbom scan noshell config-e2e \
+.PHONY: help web build lint image sbom scan noshell config-e2e compose-e2e \
         init up unlock down logs restart backup \
         config-validate config-show security-check require-compose \
         db-e2e
@@ -83,7 +83,7 @@ noshell: ## Succeed only if the image has no shell
 init: ## Choose where secrets live (P0: prints the config line only)
 	./scripts/init.sh
 
-up: require-compose ## Start the stack, then unlock secrets
+up: require-compose ## Start the Compose stack with local development secrets
 	@set -euo pipefail; \
 	if ! bind=$$(./scripts/read-bind.sh); then \
 		echo "up: scripts/read-bind.sh failed; not starting the stack" >&2; \
@@ -102,10 +102,11 @@ up: require-compose ## Start the stack, then unlock secrets
 	if [ "$$addr" = "0.0.0.0" ]; then \
 		printf '\n!!! WARNING: server.bind_addr is 0.0.0.0.\n!!! The UI will listen on every interface, not just this Mac.\n!!! Set server.bind_addr to 127.0.0.1 or a VPN address in\n!!! config/threattracker.yaml unless that is what you want.\n\n' >&2; \
 	fi; \
+	./scripts/dev-secrets.sh; \
+	mkdir -p certs; \
 	export TT_BIND_ADDR="$$addr" TT_PORT="$$port"; \
 	echo "Publishing on $$addr:$$port"; \
-	docker compose up -d
-	@$(MAKE) unlock
+	docker compose up -d --build --wait
 
 unlock: ## Reload startup secrets after a worker restart (P0: stub)
 	./scripts/unlock.sh
@@ -132,6 +133,9 @@ config-show: ## Print the effective config, secrets as references
 
 config-e2e: ## Exercise the config file end-to-end contract
 	./scripts/config-e2e.sh
+
+compose-e2e: ## Prove the hardened Compose topology end to end
+	./scripts/compose-e2e.sh
 
 security-check: ## Run the security suite (later card)
 	@echo "security-check: arrives in P6 (security suite)" >&2; exit 1
