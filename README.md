@@ -558,4 +558,4 @@ Please do not open a public issue for security problems. Use GitHub's **private 
 
 ## License
 
-ThreatTracker is licensed under the [Apache License 2.0](LICENSE). You may use, modify and distribute it, including commercially, under the terms of that license. Contributions are accepted under the same license (section 5 of the license).
+ThreatTracker is licensed under the [MIT License](LICENSE). You may use, copy, modify and distribute it, including commercially, as long as the copyright and license notice are kept. By contributing, you agree that your contributions are licensed under the same license.
