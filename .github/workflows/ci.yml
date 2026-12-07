@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - "**"
+    tags:
+      - "v*"
   pull_request:
     branches:
       - main
@@ -11,7 +13,7 @@ on:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
 
 permissions:
   contents: read
@@ -180,8 +182,8 @@ jobs:
     name: publish
     needs:
       - image
-    # Only main publishes; branch builds stop at the image job (build, scan, SBOM).
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # Only release tags (v*) publish. Branches, PRs and main build, scan and make an SBOM, but never push.
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -191,6 +193,13 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Ensure tag points to main
+        run: |
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "tag ${GITHUB_REF_NAME} is not on main"; exit 1; }
 
       - name: Set up Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -207,9 +216,11 @@ jobs:
         with:
           context: .
           push: true
-          tags: ghcr.io/theomegabit/threat-tracker:${{ github.sha }}
+          tags: |
+            ghcr.io/theomegabit/threat-tracker:${{ github.ref_name }}
+            ghcr.io/theomegabit/threat-tracker:${{ github.sha }}
           build-args: |
-            VERSION=${{ github.sha }}
+            VERSION=${{ github.ref_name }}
           provenance: mode=max
           sbom: true
 
