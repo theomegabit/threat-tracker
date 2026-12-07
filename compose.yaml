@@ -9,17 +9,26 @@ services:
     environment:
       TT_LISTEN: ":8443"
       TT_CONFIG: /config/threattracker.yaml
+      TT_DB_HOST: postgres
+      TT_DB_PORT: "5432"
+      TT_DB_NAME: threattracker
+      TT_DB_USER: tt_web
+      TT_DB_PASSWORD_FILE: /run/secrets/db_tt_web_password
     ports:
       - "${TT_BIND_ADDR:?run make up to read server.bind_addr}:${TT_PORT:?run make up to read server.port}:8443"
     volumes:
       - "${TT_CONFIG_DIR:-./config}:/config:rw"
       - "${TT_CERTS_DIR:-./certs}:/certs:ro"
+      - "${TT_SECRETS_DIR:-./run/secrets}:/run/secrets:ro"
     networks: [frontend, backend]
     dns: [192.0.2.53] # Block external DNS forwarding; Docker service names still use its embedded resolver.
     restart: unless-stopped
+    stop_grace_period: 30s
     depends_on:
       migrate:
         condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=16m

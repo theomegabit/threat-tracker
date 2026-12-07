@@ -17,9 +17,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"gopkg.in/yaml.v3"
 
 	"github.com/theomegabit/threat-tracker/internal/config"
+	"github.com/theomegabit/threat-tracker/internal/configversions"
+	"github.com/theomegabit/threat-tracker/internal/db"
 )
 
 type eventLine struct {
@@ -60,11 +63,29 @@ func run(path string, poll time.Duration, input io.Reader, output io.Writer) err
 	}
 	_ = json.NewEncoder(output).Encode(response{Type: "ready", Status: "ok"})
 	writer := &config.Writer{Path: path}
-	// Keep this wiring identical to the P4 web integration.
-	writer.OnSaved = func(h string, o config.Origin) { watcher.Expect(h, o) }
+	var pool *pgxpool.Pool
+	var recorder *configversions.Recorder
+	if os.Getenv("TT_CONFIG_E2E_DB") == "1" {
+		poolCfg, err := db.PoolConfig()
+		if err != nil {
+			return fmt.Errorf("config-e2e database settings: %w", err)
+		}
+		pool, err = pgxpool.NewWithConfig(context.Background(), poolCfg)
+		if err != nil {
+			return fmt.Errorf("config-e2e database pool: %w", err)
+		}
+		recorder = configversions.New(pool, slog.Default())
+		defer func() { recorder.Close(5 * time.Second); pool.Close() }()
+	}
+	// Keep the watcher expectation wiring identical in recording and non-recording mode.
+	configversions.Wire(watcher, writer, recorder)
 	encMu := make(chan struct{}, 1)
 	encMu <- struct{}{}
+	recordChange := watcher.OnChange
 	watcher.OnChange = func(event config.Event) {
+		if recordChange != nil {
+			recordChange(event)
+		}
 		line := eventLine{Type: "event", Hash: shortHash(event.Hash), Origin: string(event.Origin), Valid: event.Config != nil && !config.HasErrors(event.Issues), RestartKeys: event.RestartRequired, Issues: make([]string, 0, len(event.Issues))}
 		for _, i := range event.Issues {
 			line.Issues = append(line.Issues, fmt.Sprintf("%s:%d:%s:%s", i.Path, i.Line, i.Severity, i.Message))

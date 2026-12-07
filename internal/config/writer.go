@@ -85,8 +85,11 @@ type Writer struct {
 	// Now returns the timestamp used to name history files. Nil means
 	// time.Now.
 	Now func() time.Time
+	// OnSaving runs immediately before the atomic rename. Wire it to
+	// Watcher.Expect so the watcher can identify the change as UI-originated.
+	OnSaving func(newHash string, origin Origin)
 	// OnSaved runs after a successful rename and after the per-path lock has
-	// been released. Wire it to Watcher.Expect to tag this save as UI-originated.
+	// been released. Kept for compatibility with existing callers.
 	OnSaved func(newHash string, origin Origin)
 }
 
@@ -133,6 +136,12 @@ func (w *Writer) Save(newRaw []byte, baseHash string) (string, error) {
 	if cfg == nil || HasErrors(issues) {
 		return "", &InvalidError{Issues: issues}
 	}
+	newHash := Hash(newRaw)
+	if w.OnSaving != nil {
+		// A failed write leaves this expectation until its 30-second expiry;
+		// it only matters if identical bytes appear on disk during that window.
+		w.OnSaving(newHash, OriginUI)
+	}
 
 	var historyPath string
 	if err := w.atomicWrite(newRaw, func() error {
@@ -152,7 +161,6 @@ func (w *Writer) Save(newRaw []byte, baseHash string) (string, error) {
 	if historyPath != "" {
 		pruneErr = w.prune(filepath.Dir(historyPath))
 	}
-	newHash := Hash(newRaw)
 	lock.Unlock()
 	locked = false
 	if w.OnSaved != nil {
