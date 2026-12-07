@@ -1,0 +1,1536 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/theomegabit/threat-tracker/config/threattracker.schema.json",
+  "properties": {
+    "version": {
+      "type": "integer",
+      "description": "Configuration file version",
+      "default": 1
+    },
+    "server": {
+      "properties": {
+        "bind_addr": {
+          "type": "string",
+          "description": "Host address for the published port",
+          "default": "127.0.0.1"
+        },
+        "port": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1,
+          "description": "Published HTTPS port",
+          "default": 8443
+        },
+        "hostname": {
+          "type": "string",
+          "description": "Passkey (WebAuthn) relying-party ID",
+          "default": "localhost"
+        },
+        "tls": {
+          "properties": {
+            "mode": {
+              "type": "string",
+              "enum": [
+                "self-signed",
+                "files"
+              ],
+              "description": "Self-signed or mounted certificate files",
+              "default": "self-signed"
+            },
+            "cert_file": {
+              "type": "string",
+              "description": "TLS certificate file used when mode is files",
+              "default": "/certs/tls.crt"
+            },
+            "key_file": {
+              "type": "string",
+              "description": "TLS key file used when mode is files",
+              "default": "/certs/tls.key"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "description": "TLS mode and certificate files"
+        },
+        "log_level": {
+          "type": "string",
+          "enum": [
+            "debug",
+            "info",
+            "warn",
+            "error"
+          ],
+          "description": "Log verbosity",
+          "default": "info"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "description": "HTTPS listener address port hostname and TLS"
+    },
+    "auth": {
+      "properties": {
+        "default_mode": {
+          "type": "string",
+          "enum": [
+            "password+passkey",
+            "passkey-only"
+          ],
+          "description": "Sign-in mode",
+          "default": "password+passkey"
+        },
+        "password_min_length": {
+          "type": "integer",
+          "minimum": 12,
+          "description": "Minimum password length",
+          "default": 12
+        },
+        "session_idle_timeout": {
+          "type": "string",
+          "pattern": "^[0-9]+(s|m|h|d|w|y)$",
+          "description": "Idle session timeout",
+          "default": "30m"
+        },
+        "session_max_age": {
+          "type": "string",
+          "pattern": "^[0-9]+(s|m|h|d|w|y)$",
+          "description": "Absolute session maximum age",
+          "default": "12h"
+        },
+        "lockout": {
+          "properties": {
+            "max_attempts": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Allowed failed attempts before lockout",
+              "default": 5
+            },
+            "base_delay": {
+              "type": "string",
+              "pattern": "^[0-9]+(s|m|h|d|w|y)$",
+              "description": "Initial backoff delay doubled each failure",
+              "default": "30s"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "description": "Per-account and per-IP brute-force backoff"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "description": "Sign-in policy (accounts live in the database)"
+    },
+    "secrets": {
+      "properties": {
+        "provider": {
+          "type": "string",
+          "enum": [
+            "onepassword",
+            "keychain",
+            "aws-sm",
+            "sealed",
+            "file"
+          ],
+          "description": "Where secret values live",
+          "default": "onepassword"
+        },
+        "sealing_public_key": {
+          "type": "string",
+          "description": "Worker X25519 public key used to seal values"
+        },
+        "onepassword": {
+          "properties": {
+            "vault": {
+              "type": "string",
+              "description": "1Password vault name",
+              "default": "ThreatTracker"
+            },
+            "allow_write": {
+              "type": "boolean",
+              "description": "Let the UI save pasted keys as new items"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "description": "1Password provider settings"
+        },
+        "keychain": {
+          "properties": {
+            "service_prefix": {
+              "type": "string",
+              "description": "Keychain service-name prefix",
+              "default": "threattracker"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "description": "macOS Keychain provider settings"
+        },
+        "aws_sm": {
+          "properties": {
+            "region": {
+              "type": "string",
+              "description": "AWS region",
+              "default": "us-east-1"
+            },
+            "name_prefix": {
+              "type": "string",
+              "description": "AWS secret name prefix",
+              "default": "threattracker/"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "description": "AWS Secrets Manager provider settings"
+        },
+        "cache_ttl": {
+          "type": "string",
+          "pattern": "^[0-9]+(s|m|h|d|w|y)$",
+          "description": "Secret cache lifetime",
+          "default": "5m"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "description": "Where secret values live and how they are sealed"
+    },
+    "network": {
+      "properties": {
+        "egress_allowlist": {
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "description": "When true only listed domains are allowed"
+            },
+            "domains": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array",
+              "description": "Allowed domains"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "description": "Egress allowlist (off by default)"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "description": "Egress allowlist"
+    },
+    "retention": {
+      "properties": {
+        "items": {
+          "type": "string",
+          "pattern": "^[0-9]+(s|m|h|d|w|y)$",
+          "description": "How long collected data is kept",
+          "default": "1y"
+        },
+        "keep_watchlist_hits": {
+          "type": "boolean",
+          "description": "Keep watchlist hits past retention",
+          "default": true
+        },
+        "audit_log": {
+          "type": "string",
+          "pattern": "^[0-9]+(s|m|h|d|w|y)$",
+          "description": "How long the audit log is kept",
+          "default": "2y"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "description": "How long collected data is kept"
+    },
+    "grouping": {
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "cve+title",
+            "actor",
+            "none"
+          ]
+        },
+        "title_similarity": {
+          "type": "number",
+          "maximum": 0.95,
+          "minimum": 0.3
+        },
+        "window": {
+          "type": "string",
+          "pattern": "^[0-9]+(s|m|h|d|w|y)$"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "description": "How items are grouped in the list views"
+    },
+    "appearance": {
+      "properties": {
+        "theme": {
+          "type": "string",
+          "enum": [
+            "light",
+            "dark",
+            "auto"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "description": "UI theme"
+    },
+    "watchlist": {
+      "properties": {
+        "keywords": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "vendors": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "products": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "cves": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "actors": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "description": "Keywords vendors products CVEs and actors to flag"
+    },
+    "sources": {
+      "items": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "feed",
+              "cisa-kev",
+              "nvd-cve",
+              "github-advisories",
+              "json-api"
+            ]
+          },
+          "url": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "interval": {
+            "type": "string",
+            "pattern": "^[0-9]+(s|m|h|d|w|y)$"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "trust": {
+            "type": "integer",
+            "maximum": 5,
+            "minimum": 1
+          },
+          "auth": {
+            "properties": {
+              "header": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              },
+              "secret": {
+                "type": "string",
+                "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+              }
+            },
+            "additionalProperties": false,
+            "type": "object"
+          },
+          "mapping": {
+            "properties": {
+              "items": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "link": {
+                "type": "string"
+              },
+              "published": {
+                "type": "string"
+              },
+              "body": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false,
+            "type": "object"
+          },
+          "notes": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "type": "array",
+      "description": "Feeds and APIs the worker polls"
+    },
+    "integrations": {
+      "properties": {
+        "defaults": {
+          "properties": {
+            "interval": {
+              "type": "string",
+              "pattern": "^[0-9]+(s|m|h|d|w|y)$"
+            },
+            "daily_cap": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "lookback": {
+              "type": "string",
+              "pattern": "^[0-9]+(s|m|h|d|w|y)$"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object"
+        },
+        "x": {
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "bearer_token": {
+              "type": "string",
+              "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+            },
+            "interval": {
+              "type": "string",
+              "pattern": "^[0-9]+(s|m|h|d|w|y)$"
+            },
+            "daily_cap": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "social_queries": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object"
+        },
+        "bluesky": {
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "handle": {
+              "type": "string"
+            },
+            "app_password": {
+              "type": "string",
+              "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+            },
+            "interval": {
+              "type": "string",
+              "pattern": "^[0-9]+(s|m|h|d|w|y)$"
+            },
+            "daily_cap": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "social_queries": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object"
+        },
+        "mastodon": {
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "instance_url": {
+              "type": "string"
+            },
+            "access_token": {
+              "type": "string",
+              "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+            },
+            "interval": {
+              "type": "string",
+              "pattern": "^[0-9]+(s|m|h|d|w|y)$"
+            },
+            "daily_cap": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "social_queries": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object"
+        },
+        "reddit": {
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "client_id": {
+              "type": "string",
+              "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+            },
+            "client_secret": {
+              "type": "string",
+              "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+            },
+            "user_agent": {
+              "type": "string"
+            },
+            "subreddits": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "interval": {
+              "type": "string",
+              "pattern": "^[0-9]+(s|m|h|d|w|y)$"
+            },
+            "daily_cap": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "type": "object"
+        },
+        "hackernews": {
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "interval": {
+              "type": "string",
+              "pattern": "^[0-9]+(s|m|h|d|w|y)$"
+            },
+            "daily_cap": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "type": "object"
+        },
+        "websearch": {
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "provider": {
+              "type": "string",
+              "enum": [
+                "brave",
+                "tavily",
+                "exa",
+                "serpapi"
+              ]
+            },
+            "interval": {
+              "type": "string",
+              "pattern": "^[0-9]+(s|m|h|d|w|y)$"
+            },
+            "daily_cap": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "brave": {
+              "properties": {
+                "api_key": {
+                  "type": "string",
+                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                }
+              },
+              "additionalProperties": false,
+              "type": "object"
+            },
+            "tavily": {
+              "properties": {
+                "api_key": {
+                  "type": "string",
+                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                },
+                "search_depth": {
+                  "type": "string",
+                  "enum": [
+                    "basic",
+                    "advanced"
+                  ]
+                }
+              },
+              "additionalProperties": false,
+              "type": "object"
+            },
+            "exa": {
+              "properties": {
+                "api_key": {
+                  "type": "string",
+                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                }
+              },
+              "additionalProperties": false,
+              "type": "object"
+            },
+            "serpapi": {
+              "properties": {
+                "api_key": {
+                  "type": "string",
+                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                }
+              },
+              "additionalProperties": false,
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object"
+        },
+        "geolite2": {
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "account_id": {
+              "type": "string"
+            },
+            "license_key": {
+              "type": "string",
+              "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+            },
+            "refresh": {
+              "type": "string",
+              "pattern": "^[0-9]+(s|m|h|d|w|y)$"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object"
+        },
+        "nvd": {
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "api_key": {
+              "type": "string",
+              "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object"
+        },
+        "github": {
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "token": {
+              "type": "string",
+              "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "description": "Non-LLM integrations (each disabled by default)"
+    },
+    "ioc_tracker": {
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "default_recheck": {
+          "type": "string",
+          "pattern": "^[0-9]+(s|m|h|d|w|y)$"
+        },
+        "default_share": {
+          "type": "boolean"
+        },
+        "max_tracked": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "dns_over_https": {
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "resolver": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object"
+        },
+        "providers": {
+          "properties": {
+            "threatfox": {
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "auth_key": {
+                  "type": "string",
+                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                },
+                "api_key": {
+                  "type": "string",
+                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                },
+                "daily_cap": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "per_minute": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": false,
+              "type": "object"
+            },
+            "urlhaus": {
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "auth_key": {
+                  "type": "string",
+                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                },
+                "api_key": {
+                  "type": "string",
+                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                },
+                "daily_cap": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "per_minute": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": false,
+              "type": "object"
+            },
+            "malwarebazaar": {
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "auth_key": {
+                  "type": "string",
+                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                },
+                "api_key": {
+                  "type": "string",
+                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                },
+                "daily_cap": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "per_minute": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": false,
+              "type": "object"
+            },
+            "otx": {
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "auth_key": {
+                  "type": "string",
+                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                },
+                "api_key": {
+                  "type": "string",
+                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                },
+                "daily_cap": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "per_minute": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": false,
+              "type": "object"
+            },
+            "greynoise": {
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "auth_key": {
+                  "type": "string",
+                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                },
+                "api_key": {
+                  "type": "string",
+                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                },
+                "daily_cap": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "per_minute": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": false,
+              "type": "object"
+            },
+            "abuseipdb": {
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "auth_key": {
+                  "type": "string",
+                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                },
+                "api_key": {
+                  "type": "string",
+                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                },
+                "daily_cap": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "per_minute": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": false,
+              "type": "object"
+            },
+            "shodan_internetdb": {
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "auth_key": {
+                  "type": "string",
+                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                },
+                "api_key": {
+                  "type": "string",
+                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                },
+                "daily_cap": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "per_minute": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": false,
+              "type": "object"
+            },
+            "shodan": {
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "auth_key": {
+                  "type": "string",
+                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                },
+                "api_key": {
+                  "type": "string",
+                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                },
+                "daily_cap": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "per_minute": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": false,
+              "type": "object"
+            },
+            "virustotal": {
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "auth_key": {
+                  "type": "string",
+                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                },
+                "api_key": {
+                  "type": "string",
+                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                },
+                "daily_cap": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "per_minute": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": false,
+              "type": "object"
+            },
+            "urlscan": {
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "auth_key": {
+                  "type": "string",
+                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                },
+                "api_key": {
+                  "type": "string",
+                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                },
+                "daily_cap": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "per_minute": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": false,
+              "type": "object"
+            },
+            "crtsh": {
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "auth_key": {
+                  "type": "string",
+                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                },
+                "api_key": {
+                  "type": "string",
+                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                },
+                "daily_cap": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "per_minute": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": false,
+              "type": "object"
+            },
+            "rdap": {
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "auth_key": {
+                  "type": "string",
+                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                },
+                "api_key": {
+                  "type": "string",
+                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                },
+                "daily_cap": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "per_minute": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": false,
+              "type": "object"
+            },
+            "hibp": {
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "auth_key": {
+                  "type": "string",
+                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                },
+                "api_key": {
+                  "type": "string",
+                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                },
+                "daily_cap": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "per_minute": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": false,
+              "type": "object"
+            },
+            "pulsedive": {
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "auth_key": {
+                  "type": "string",
+                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                },
+                "api_key": {
+                  "type": "string",
+                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                },
+                "daily_cap": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "per_minute": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": false,
+              "type": "object"
+            },
+            "hybrid_analysis": {
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "auth_key": {
+                  "type": "string",
+                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                },
+                "api_key": {
+                  "type": "string",
+                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                },
+                "daily_cap": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "per_minute": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": false,
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "description": "IOC Tracker settings (tracked IOCs live in the database)"
+    },
+    "llm": {
+      "properties": {
+        "acknowledged_data_egress": {
+          "type": "boolean"
+        },
+        "providers": {
+          "properties": {
+            "anthropic": {
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "api_key": {
+                  "type": "string",
+                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                },
+                "model": {
+                  "type": "string"
+                },
+                "max_output_tokens": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "timeout": {
+                  "type": "string",
+                  "pattern": "^[0-9]+(s|m|h|d|w|y)$"
+                },
+                "monthly_token_budget": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "price_per_mtok": {
+                  "properties": {
+                    "input": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "output": {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  },
+                  "additionalProperties": false,
+                  "type": "object"
+                }
+              },
+              "additionalProperties": false,
+              "type": "object"
+            },
+            "openai": {
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "api_key": {
+                  "type": "string",
+                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                },
+                "organization": {
+                  "type": "string"
+                },
+                "project": {
+                  "type": "string"
+                },
+                "model": {
+                  "type": "string"
+                },
+                "max_output_tokens": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "timeout": {
+                  "type": "string",
+                  "pattern": "^[0-9]+(s|m|h|d|w|y)$"
+                },
+                "monthly_token_budget": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "price_per_mtok": {
+                  "properties": {
+                    "input": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "output": {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  },
+                  "additionalProperties": false,
+                  "type": "object"
+                }
+              },
+              "additionalProperties": false,
+              "type": "object"
+            },
+            "xai": {
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "api_key": {
+                  "type": "string",
+                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                },
+                "model": {
+                  "type": "string"
+                },
+                "max_output_tokens": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "timeout": {
+                  "type": "string",
+                  "pattern": "^[0-9]+(s|m|h|d|w|y)$"
+                },
+                "monthly_token_budget": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "price_per_mtok": {
+                  "properties": {
+                    "input": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "output": {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  },
+                  "additionalProperties": false,
+                  "type": "object"
+                }
+              },
+              "additionalProperties": false,
+              "type": "object"
+            },
+            "gemini": {
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "api_key": {
+                  "type": "string",
+                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                },
+                "model": {
+                  "type": "string"
+                },
+                "max_output_tokens": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "timeout": {
+                  "type": "string",
+                  "pattern": "^[0-9]+(s|m|h|d|w|y)$"
+                },
+                "monthly_token_budget": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "price_per_mtok": {
+                  "properties": {
+                    "input": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "output": {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  },
+                  "additionalProperties": false,
+                  "type": "object"
+                }
+              },
+              "additionalProperties": false,
+              "type": "object"
+            },
+            "compatible": {
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "display_name": {
+                  "type": "string"
+                },
+                "base_url": {
+                  "type": "string"
+                },
+                "api_key": {
+                  "type": "string",
+                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                },
+                "model": {
+                  "type": "string"
+                },
+                "max_output_tokens": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "timeout": {
+                  "type": "string",
+                  "pattern": "^[0-9]+(s|m|h|d|w|y)$"
+                },
+                "monthly_token_budget": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "price_per_mtok": {
+                  "properties": {
+                    "input": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "output": {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  },
+                  "additionalProperties": false,
+                  "type": "object"
+                },
+                "allow_private_endpoint": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false,
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object"
+        },
+        "features": {
+          "properties": {
+            "summaries": {
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "provider": {
+                  "type": "string"
+                },
+                "groups": {
+                  "type": "string",
+                  "enum": [
+                    "all",
+                    "min-sources",
+                    "watchlist"
+                  ]
+                },
+                "min_sources": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "daily_cap": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": false,
+              "type": "object"
+            },
+            "extraction_review": {
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "provider": {
+                  "type": "string"
+                },
+                "daily_cap": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": false,
+              "type": "object"
+            },
+            "tagging": {
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "provider": {
+                  "type": "string"
+                },
+                "daily_cap": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": false,
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "description": "AI/LLM providers and features"
+    },
+    "dashboards": {
+      "items": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "widgets": {
+            "items": {
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "emerging",
+                    "top-list",
+                    "count",
+                    "timeline",
+                    "severity",
+                    "kev",
+                    "watchlist",
+                    "cve-tracker",
+                    "actors",
+                    "techniques",
+                    "ioc-summary",
+                    "social",
+                    "most-discussed",
+                    "source-health",
+                    "ioc-hits"
+                  ]
+                },
+                "title": {
+                  "type": "string"
+                },
+                "filters": {
+                  "type": "object"
+                },
+                "layout": {
+                  "properties": {
+                    "lg": {
+                      "properties": {
+                        "x": {
+                          "type": "integer"
+                        },
+                        "y": {
+                          "type": "integer"
+                        },
+                        "w": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "h": {
+                          "type": "integer",
+                          "minimum": 1
+                        }
+                      },
+                      "additionalProperties": false,
+                      "type": "object"
+                    },
+                    "md": {
+                      "properties": {
+                        "x": {
+                          "type": "integer"
+                        },
+                        "y": {
+                          "type": "integer"
+                        },
+                        "w": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "h": {
+                          "type": "integer",
+                          "minimum": 1
+                        }
+                      },
+                      "additionalProperties": false,
+                      "type": "object"
+                    },
+                    "sm": {
+                      "properties": {
+                        "x": {
+                          "type": "integer"
+                        },
+                        "y": {
+                          "type": "integer"
+                        },
+                        "w": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "h": {
+                          "type": "integer",
+                          "minimum": 1
+                        }
+                      },
+                      "additionalProperties": false,
+                      "type": "object"
+                    }
+                  },
+                  "additionalProperties": false,
+                  "type": "object"
+                }
+              },
+              "additionalProperties": false,
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "type": "array",
+      "description": "Dashboard tabs and widgets"
+    }
+  },
+  "additionalProperties": false,
+  "type": "object"
+}

@@ -1,0 +1,367 @@
+# yaml-language-server: $schema=./threattracker.schema.json
+# ThreatTracker configuration. One file for every user setting.
+# The UI reads and writes this file; you can also edit it by hand.
+# Changes apply within seconds, except server.* and secrets.provider (run `make up`).
+# Validate with: make config-validate
+version: 1
+
+# ── Server ────────────────────────────────────────────────────────────────
+server:
+  bind_addr: 127.0.0.1        # host address for the published port. Use your VPN IP for VPN access.
+  port: 8443
+  hostname: localhost         # also the passkey (WebAuthn) relying-party ID
+  tls:
+    mode: self-signed         # self-signed | files
+    cert_file: /certs/tls.crt # used when mode: files (mount ./certs read-only)
+    key_file: /certs/tls.key
+  log_level: info             # debug | info | warn | error
+
+# ── Sign-in policy (accounts themselves live in the database) ─────────────
+auth:
+  default_mode: password+passkey   # password+passkey | passkey-only
+  password_min_length: 12
+  session_idle_timeout: 30m
+  session_max_age: 12h
+  lockout:
+    max_attempts: 5
+    base_delay: 30s           # doubles after each failed attempt
+
+# ── Secrets ───────────────────────────────────────────────────────────────
+secrets:
+  provider: onepassword       # onepassword | keychain | aws-sm | sealed | file
+  sealing_public_key: "x25519:BASE64…"   # written by `make init`; used to seal values
+  onepassword:
+    vault: ThreatTracker
+    allow_write: false        # true lets the UI save pasted keys as new items
+  keychain:
+    service_prefix: threattracker
+  aws_sm:
+    region: us-east-1
+    name_prefix: threattracker/
+  cache_ttl: 5m
+  # Every secret field below accepts any of:
+  #   op://ThreatTracker/Item/field
+  #   keychain://threattracker/item-name
+  #   aws-sm://threattracker/item#json_key
+  #   sealed:v1:BASE64…      (from the UI or `threattracker secret seal`)
+  #   file:///run/secrets/name
+
+# ── Network ───────────────────────────────────────────────────────────────
+network:
+  egress_allowlist:
+    enabled: false            # when true, only these domains (plus enabled integrations' own) are allowed
+    domains:
+      - www.cisa.gov
+      - feeds.feedburner.com
+  # Private, loopback, link-local and metadata addresses are always blocked.
+  # That rule cannot be changed here (see llm.providers.compatible for the one narrow exception).
+
+# ── Data ──────────────────────────────────────────────────────────────────
+retention:
+  items: 1y                   # 7d to 7y
+  keep_watchlist_hits: true
+  audit_log: 2y
+
+grouping:
+  mode: cve+title             # cve+title | actor | none
+  title_similarity: 0.6       # 0.3 to 0.95
+  window: 72h
+
+appearance:
+  theme: auto                 # light | dark | auto
+
+watchlist:
+  keywords: [ransomware, "zero-day"]
+  vendors: [fortinet, ivanti]
+  products: ["pan-os"]
+  cves: [CVE-2024-3400]
+  actors: ["APT29"]
+
+# ── Sources (all built-ins ship disabled) ─────────────────────────────────
+sources:
+  - id: cisa-kev
+    name: CISA Known Exploited Vulnerabilities
+    type: cisa-kev
+    enabled: false
+    interval: 6h              # 1m to 7d
+    trust: 5
+
+  - id: nvd
+    name: NVD recent CVEs
+    type: nvd-cve
+    enabled: false
+    interval: 2h
+    trust: 4
+    # api key comes from integrations.nvd when enabled
+
+  - id: gh-advisories
+    name: GitHub Security Advisories
+    type: github-advisories
+    enabled: false
+    interval: 1h
+    trust: 4
+
+  - id: example-blog
+    name: Example research blog
+    type: feed                # RSS, Atom or JSON Feed
+    url: https://example.com/feed.xml
+    enabled: false
+    interval: 15m
+    tags: [research]
+    trust: 3
+
+  - id: example-json
+    name: Example JSON API
+    type: json-api
+    url: https://api.example.com/v1/alerts
+    enabled: false
+    interval: 30m
+    auth:
+      header: Authorization
+      value: "Bearer {{secret}}"
+      secret: op://ThreatTracker/Example API/credential
+    mapping:
+      items: $.data[*]
+      title: $.headline
+      link: $.url
+      published: $.published_at
+      body: $.description
+
+# ── Integrations (placeholders; all disabled) ─────────────────────────────
+integrations:
+  defaults:
+    interval: 1h
+    daily_cap: 500
+    lookback: 7d              # keep looking up discussion for groups this new
+
+  x:
+    enabled: false
+    bearer_token: op://ThreatTracker/X API/bearer_token
+    interval: 1h
+    daily_cap: 300            # paid: $0.005 per post read (see §12.2)
+    social_queries: ["CVE-2026 exploited", "#threatintel"]
+
+  bluesky:
+    enabled: false
+    handle: ""                # optional
+    app_password: ""          # optional secret reference
+    interval: 30m
+    daily_cap: 1000
+    social_queries: ["#infosec"]
+
+  mastodon:
+    enabled: false
+    instance_url: https://infosec.exchange
+    access_token: op://ThreatTracker/Mastodon/token
+    interval: 30m
+    daily_cap: 1000
+    social_queries: ["#threatintel"]
+
+  reddit:
+    enabled: false
+    client_id: op://ThreatTracker/Reddit/client_id
+    client_secret: op://ThreatTracker/Reddit/client_secret
+    user_agent: "threattracker/1.0 (personal use)"
+    subreddits: [netsec, cybersecurity, blueteamsec]
+    interval: 1h
+    daily_cap: 1000
+
+  hackernews:
+    enabled: false
+    interval: 1h
+    daily_cap: 1000
+
+  websearch:
+    enabled: false
+    provider: brave           # brave | tavily | exa | serpapi
+    interval: 6h
+    daily_cap: 100            # Brave ≈ $5 per 1,000
+    brave:
+      api_key: op://ThreatTracker/Brave Search/api_key
+    tavily:
+      api_key: ""
+      search_depth: basic     # basic (1 credit) | advanced (2 credits)
+    exa:
+      api_key: ""
+    serpapi:
+      api_key: ""
+
+  geolite2:
+    enabled: false
+    account_id: ""
+    license_key: op://ThreatTracker/MaxMind/license_key
+    refresh: 7d
+
+  nvd:
+    enabled: false
+    api_key: op://ThreatTracker/NVD/api_key
+
+  github:
+    enabled: false
+    token: op://ThreatTracker/GitHub/token   # read-only, no scopes needed
+
+# ── IOC Tracker (second main view; every lookup provider disabled) ────────
+ioc_tracker:
+  enabled: true
+  default_recheck: 24h        # 1h to 30d
+  default_share: false        # false = only checked against your own feeds
+  max_tracked: 5000
+  dns_over_https:
+    enabled: false
+    resolver: https://cloudflare-dns.com/dns-query
+  providers:
+    threatfox:
+      enabled: false
+      auth_key: op://ThreatTracker/abuse.ch/auth_key   # shared by all three abuse.ch providers
+      daily_cap: 500
+    urlhaus:
+      enabled: false
+      auth_key: op://ThreatTracker/abuse.ch/auth_key
+      daily_cap: 500
+    malwarebazaar:
+      enabled: false
+      auth_key: op://ThreatTracker/abuse.ch/auth_key
+      daily_cap: 500
+    otx:
+      enabled: false
+      api_key: ""             # optional
+      daily_cap: 500
+    greynoise:
+      enabled: false
+      api_key: op://ThreatTracker/GreyNoise/api_key
+      daily_cap: 7            # free tier ≈ 50 searches a week
+    abuseipdb:
+      enabled: false
+      api_key: op://ThreatTracker/AbuseIPDB/api_key
+      daily_cap: 900          # free: 1,000 checks a day
+    shodan_internetdb:
+      enabled: false          # no key; non-commercial use only
+      daily_cap: 500
+    shodan:
+      enabled: false
+      api_key: op://ThreatTracker/Shodan/api_key
+      daily_cap: 50           # uses query credits
+    virustotal:
+      enabled: false
+      api_key: op://ThreatTracker/VirusTotal/api_key
+      daily_cap: 450          # free: 500 a day, 4 a minute
+      per_minute: 4
+    urlscan:
+      enabled: false
+      api_key: ""             # optional; search only, never submits
+      daily_cap: 200
+    crtsh:
+      enabled: false
+      daily_cap: 200
+    rdap:
+      enabled: false
+      daily_cap: 500
+    hibp:
+      enabled: false
+      api_key: op://ThreatTracker/HIBP/api_key   # paid: Core 1 $52.68/year
+      daily_cap: 500
+      per_minute: 10
+    pulsedive:
+      enabled: false
+      api_key: ""             # optional
+      daily_cap: 200
+    hybrid_analysis:
+      enabled: false
+      api_key: op://ThreatTracker/Hybrid Analysis/api_key
+      daily_cap: 100
+
+# ── AI / LLM (all disabled; nothing is sent until a provider AND a feature are on)
+llm:
+  acknowledged_data_egress: false   # must be true to enable any provider
+  providers:
+    anthropic:
+      enabled: false
+      api_key: op://ThreatTracker/Anthropic/api_key
+      model: claude-haiku-5-5
+      max_output_tokens: 1024
+      timeout: 60s
+      monthly_token_budget: 20000000
+      price_per_mtok: {input: 0.10, output: 0.50}   # used for spend estimates
+
+    openai:
+      enabled: false
+      api_key: op://ThreatTracker/OpenAI/api_key
+      organization: ""          # optional
+      project: ""               # optional
+      model: gpt-5-nano
+      max_output_tokens: 1024
+      timeout: 60s
+      monthly_token_budget: 20000000
+      price_per_mtok: {input: 0.05, output: 0.40}
+
+    xai:
+      enabled: false
+      api_key: op://ThreatTracker/xAI/api_key
+      model: grok-4.3
+      max_output_tokens: 1024
+      timeout: 60s
+      monthly_token_budget: 20000000
+      price_per_mtok: {input: 1.25, output: 2.50}
+
+    gemini:
+      enabled: false
+      api_key: op://ThreatTracker/Gemini/api_key
+      model: gemini-2.5-flash-lite
+      max_output_tokens: 1024
+      timeout: 60s
+      monthly_token_budget: 20000000
+      price_per_mtok: {input: 0.10, output: 0.40}
+
+    compatible:
+      enabled: false
+      display_name: Local Ollama
+      base_url: http://host.docker.internal:11434/v1
+      api_key: ""               # optional for local servers
+      model: llama3.1:8b
+      max_output_tokens: 1024
+      timeout: 120s
+      monthly_token_budget: 0   # 0 = no budget (free local model)
+      price_per_mtok: {input: 0, output: 0}
+      allow_private_endpoint: "host.docker.internal:11434"   # narrow egress exception; leave empty for public endpoints
+
+  features:
+    summaries:
+      enabled: false
+      provider: anthropic
+      groups: min-sources       # all | min-sources | watchlist
+      min_sources: 2
+      daily_cap: 200
+    extraction_review:
+      enabled: false
+      provider: anthropic
+      daily_cap: 200
+    tagging:
+      enabled: false
+      provider: anthropic
+      daily_cap: 200
+
+# ── Dashboards (written by the UI as you drag; editable by hand) ──────────
+dashboards:
+  - id: overview
+    name: Overview
+    widgets:
+      - id: w1
+        type: emerging
+        filters: {window: 24h, grouping: cve+title}
+        layout:               # grid units per screen size: x, y, w (width), h (height)
+          lg: {x: 0, y: 0, w: 6, h: 8}
+          md: {x: 0, y: 0, w: 6, h: 8}
+          sm: {x: 0, y: 0, w: 4, h: 8}
+      - id: w2
+        type: count
+        title: New in 24 h
+        filters: {window: 24h}
+        layout: {lg: {x: 6, y: 0, w: 2, h: 2}}
+      - id: w3
+        type: top-list
+        filters: {rank_by: source_count, limit: 10, window: 7d, kev_only: false}
+        layout: {lg: {x: 8, y: 0, w: 4, h: 6}}
+      - id: w4
+        type: timeline
+        filters: {window: 30d, bucket: day, stack_by: severity}
+        layout: {lg: {x: 6, y: 2, w: 2, h: 4}}
