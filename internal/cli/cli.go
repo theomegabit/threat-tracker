@@ -21,7 +21,8 @@ const usage = `usage: threattracker <command> [arguments]
 commands:
   web                  serve the web UI and API on TT_LISTEN (default ` + DefaultListen + `)
   worker               run the background worker (not implemented yet)
-  migrate              apply database migrations (not implemented yet)
+  migrate              apply database migrations
+  migrate status       print the applied and pending schema migrations
   healthcheck          request http://127.0.0.1:<port>/healthz and exit 0 on 200
   config validate      validate the configuration file (not implemented yet)
   config show          print the effective configuration (not implemented yet)
@@ -33,6 +34,12 @@ commands:
 
 environment:
   TT_LISTEN            listen address for web and healthcheck (default ` + DefaultListen + `)
+  TT_DB_HOST           Postgres host for migrate (default postgres)
+  TT_DB_PORT           Postgres port for migrate (default 5432)
+  TT_DB_NAME           database name for migrate (default threattracker)
+  TT_DB_USER           Postgres role for migrate
+  TT_DB_PASSWORD_FILE  file holding that role's password
+  TT_DB_SSLMODE        libpq sslmode for migrate (default disable: the backend network is internal)
 
 Run "threattracker <command> -h" for details on a command.
 `
@@ -50,7 +57,8 @@ type command struct {
 var commands = []command{
 	{"web", "serve the web UI and API on TT_LISTEN (default " + DefaultListen + ")", nil},
 	{"worker", "run the background worker (not implemented yet, P1)", nil},
-	{"migrate", "apply database migrations (not implemented yet, P1)", nil},
+	{"migrate", "apply database migrations, or print their status", []string{"status"}},
+	{"migrate status", "print the applied and pending schema migrations", nil},
 	{"healthcheck", "request http://127.0.0.1:<port>/healthz and exit 0 on 200", nil},
 	{"config", "inspect and validate the configuration", []string{"validate", "show", "env", "refs"}},
 	{"config validate", "validate the configuration file (not implemented yet, P1)", nil},
@@ -62,6 +70,10 @@ var commands = []command{
 	{"secret rotate-key", "rotate the value sealing key (not implemented yet, P1)", nil},
 	{"version", "print the version", nil},
 }
+
+// optionalSubs lists the command groups whose subcommand may be left out: the
+// bare command then runs its default action (migrate applies the migrations).
+var optionalSubs = map[string]bool{"migrate": true}
 
 // lookup returns the command whose full path is name.
 func lookup(name string) (command, bool) {
@@ -98,22 +110,24 @@ func Run(args []string, version string, stdout, stderr io.Writer) int {
 	rest := args[1:]
 	if len(cmd.subs) > 0 {
 		if len(rest) == 0 {
-			writef(stderr, "threattracker: %s needs a subcommand: %s\n\n", cmd.name, strings.Join(cmd.subs, ", "))
-			writeString(stderr, usage)
-			return 2
-		}
-		if isHelp(rest[0]) {
+			if !optionalSubs[cmd.name] {
+				writef(stderr, "threattracker: %s needs a subcommand: %s\n\n", cmd.name, strings.Join(cmd.subs, ", "))
+				writeString(stderr, usage)
+				return 2
+			}
+		} else if isHelp(rest[0]) {
 			writef(stdout, "%s: %s\n", cmd.name, cmd.brief)
 			return 0
+		} else {
+			sub, found := lookup(cmd.name + " " + rest[0])
+			if !found || len(sub.subs) > 0 {
+				writef(stderr, "threattracker: unknown %s subcommand %q (want %s)\n\n",
+					cmd.name, rest[0], strings.Join(cmd.subs, ", "))
+				writeString(stderr, usage)
+				return 2
+			}
+			cmd, rest = sub, rest[1:]
 		}
-		sub, found := lookup(cmd.name + " " + rest[0])
-		if !found || len(sub.subs) > 0 {
-			writef(stderr, "threattracker: unknown %s subcommand %q (want %s)\n\n",
-				cmd.name, rest[0], strings.Join(cmd.subs, ", "))
-			writeString(stderr, usage)
-			return 2
-		}
-		cmd, rest = sub, rest[1:]
 	}
 
 	if len(rest) > 0 && isHelp(rest[0]) {
@@ -134,6 +148,10 @@ func Run(args []string, version string, stdout, stderr io.Writer) int {
 		return runWeb(logger)
 	case "healthcheck":
 		return runHealthcheck(stderr)
+	case "migrate":
+		return runMigrate(logger, stdout, false)
+	case "migrate status":
+		return runMigrate(logger, stdout, true)
 	default:
 		return notImplemented(stderr, cmd.name)
 	}
