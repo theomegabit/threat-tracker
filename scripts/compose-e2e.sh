@@ -184,7 +184,7 @@ done
 published=$(docker inspect "$web_id" "$worker_id" "$proxy_id" "$postgres_id" "$migrate_id" | python3 -c 'import json,sys; x=json.load(sys.stdin); port=sys.argv[1]; print(sum((p or {}).get("HostPort", "") == port and (p or {}).get("HostIp", "") == "127.0.0.1" for c in x for ps in (c["NetworkSettings"].get("Ports") or {}).values() if ps for p in ps))' "$TT_PORT")
 port_count=$(docker inspect "$web_id" "$worker_id" "$proxy_id" "$postgres_id" "$migrate_id" | python3 -c 'import json,sys; x=json.load(sys.stdin); print(sum(len(ps or []) for c in x for ps in (c["NetworkSettings"].get("Ports") or {}).values()))')
 if [ "$published" = 1 ] && [ "$port_count" = 1 ]; then pass "only published port is $TT_BIND_ADDR:$TT_PORT"; else fail "only published port is $TT_BIND_ADDR:$TT_PORT (matches=$published bindings=$port_count)"; fi
-if curl --noproxy '*' -fsS --max-time 5 "http://$TT_BIND_ADDR:$TT_PORT/healthz" >/dev/null 2>&1; then pass 'host TCP/HTTP /healthz returns 200'; else fail 'host TCP/HTTP /healthz returns 200'; fi
+if curl --noproxy '*' -kfsS --max-time 5 "https://$TT_BIND_ADDR:$TT_PORT/healthz" >/dev/null 2>&1; then pass 'host TCP/HTTPS /healthz returns 200'; else fail 'host TCP/HTTPS /healthz returns 200'; fi
 for port in 5432 4750 8081; do
   if nc -z -w 2 127.0.0.1 "$port" >/dev/null 2>&1; then fail "host port $port closed"; else pass "host port $port closed"; fi
 done

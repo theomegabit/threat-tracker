@@ -1,82 +1,21 @@
 # ThreatTracker
 
-**Your own threat-intelligence newsroom.** ThreatTracker watches the security news and data sources you pick, works out which stories are about the same threat, pulls out the details a researcher needs, and puts it all on one dashboard you arrange yourself. It runs on your own machine in Docker.
+**Your own threat-intelligence newsroom.** ThreatTracker watches the security news and data sources you choose, merges duplicate stories into single threats, pulls out what a researcher needs, and shows it all on a dashboard you arrange yourself. It runs on your own machine in Docker.
 
-> **Status: pre-alpha, design stage.** No code has been written yet. This README describes the product as it is designed. Commands and options shown here are the planned interface and may change before the first release.
+> **Status: pre-alpha, in development.** There is no release yet. Commands and options shown here are the planned interface and may change before the first release.
 
 ---
 
 ## What is ThreatTracker?
 
-ThreatTracker is a self-hosted web app for people who need to stay on top of emerging cyber threats: security researchers, threat-intel analysts, SOC and incident-response staff, and anyone who follows vulnerabilities and attacks closely.
+A self-hosted web app for security researchers, threat-intel analysts and SOC teams who need to keep up with emerging threats without checking dozens of sites by hand.
 
-### The problem it solves
-
-New threats surface across dozens of places at once: vendor security advisories, government alerts such as CISA's, vulnerability databases, research blogs, and posts on Reddit, Hacker News, Mastodon, Bluesky and X. Keeping up means:
-- checking many sites and feeds by hand,
-- reading the same story five times from five outlets,
-- copying CVE numbers and indicators of compromise (IPs, domains, file hashes) out of articles,
-- guessing which threats are actually spreading and which are noise.
-
-### What it does for you
-
-1. **Collects.** You give it the sources you trust: RSS and Atom feeds, security APIs, and the built-in feeds for known exploited vulnerabilities (CISA KEV), CVEs (NVD), GitHub security advisories and exploit likelihood (EPSS). It checks each one on the schedule you set, from every minute to once a week.
-2. **Understands.** For every new article or advisory it pulls out:
-   - which vulnerabilities are involved (CVE IDs), how severe they are (CVSS), how likely they are to be exploited (EPSS), and whether they are known to be exploited (KEV);
-   - which vendors and products are affected;
-   - which threat actors or campaigns are named, and which MITRE ATT&CK techniques are described;
-   - the indicators of compromise: IP addresses, domains, URLs, file hashes, processes, registry keys, crypto wallets and locations.
-3. **De-duplicates and groups.** Five outlets covering the same exploited vulnerability become **one threat** with five sources, not five separate headlines. You choose whether threats are grouped by CVE and headline similarity, or by threat actor and campaign.
-4. **Shows where people are talking.** For each threat it can look up discussion on Hacker News, Reddit, Bluesky, Mastodon, X and the web, so you can see what is gaining attention.
-5. **Puts it on your dashboard.** You build tabs of widgets and arrange them by dragging and resizing. Some examples:
-   - "new threats in the last 24 hours"
-   - "known exploited vulnerabilities added this week"
-   - "top threats by number of sources"
-   - "activity by threat actor"
-   - "hits on my watchlist"
-
-   Any count can be clicked open to the list of threats behind it. Each threat links to its original sources.
-6. **Tracks the indicators you care about.** In the **IOC Tracker** you submit IP addresses, domains, URLs, email addresses or file hashes, one at a time or pasted in bulk from a report. ThreatTracker:
-   - checks them against everything in your feeds;
-   - looks them up in public threat-intel and web sources you enable, such as abuse.ch, AlienVault OTX, AbuseIPDB, GreyNoise, Shodan, certificate transparency and web search;
-   - re-checks on a schedule and tells you when something changes or when an indicator appears in a new story.
-7. **Optionally summarizes.** If you connect an AI provider with your own API key, it can write a short summary of each threat. This is off unless you turn it on.
-
-ThreatTracker has two main views:
-
-| View | What it's for |
-|---|---|
-| **Dashboard** | The big picture: your widgets, arranged across as many tabs as you like. |
-| **IOC Tracker** | Investigation: the indicators you have submitted, what public sources say about each one, and what has changed. |
-
-### What using it looks like
-
-You open the dashboard in your browser in the morning.
-- The **Overview** tab shows 14 new threats in the last 24 hours, and that 2 vulnerabilities were added to CISA's known-exploited list.
-- You click the top threat, a remotely exploitable flaw in a VPN appliance. You see:
-  - that 6 sources reported it,
-  - its CVSS and EPSS scores, and that it is on the KEV list,
-  - the threat actor linked to it,
-  - an indicator line reading `IOCs: 23 IPs · 4 domains · 6 hashes`, which you expand and export for your detection team,
-  - threads about it on Reddit and Hacker News.
-- Your **Watchlist** tab lights up, because one of the affected vendors is on your list.
-
-Later, a colleague forwards a phishing email.
-- You paste its text into the **IOC Tracker**. It picks out a sender address, two domains and a URL, shows them defanged, and asks you to confirm before saving.
-- For one of the domains you see:
-  - it already appeared in two articles in your feeds last week,
-  - URLhaus lists it as a malware distribution site,
-  - its certificate was issued three days ago, alongside four sibling subdomains,
-  - a Reddit thread discusses the campaign.
-- You track the new subdomains with one click.
-- Two days later the tracker flags a change: one of them now shows up in ThreatFox.
-
-### What it is not
-
-- **Not a hosted service.** You run it yourself. Your data, keys and reading habits stay on your machine.
-- **Not a SIEM or detection tool.** It does not ingest your logs or block anything. It tells you what is happening in the wider threat landscape.
-- **Not a full threat-intelligence platform** like MISP or OpenCTI. It is a fast, personal tracker for staying current. Indicators can be exported (CSV, STIX 2.1) into those tools.
-- **Not tied to any paid service.** It works with free sources out of the box. Paid APIs (X, some web-search providers, AI models) are optional, off by default, and capped.
+- **Collects** from the feeds and APIs you trust (RSS, CISA KEV, NVD, GitHub advisories, EPSS) on your schedule.
+- **Extracts** CVEs and severity, affected vendors, threat actors, ATT&CK techniques and indicators of compromise.
+- **Groups** the same story from many outlets into one threat, and shows where it is being discussed.
+- **Dashboards** you build from drag-and-drop widgets across as many tabs as you like.
+- **Tracks IOCs** you submit against your feeds and public threat-intel sources, and flags changes.
+- **Stays yours:** self-hosted, free sources by default, and paid or AI features are optional, off and capped.
 
 ---
 

@@ -215,7 +215,7 @@ func Wire(watcher *config.Watcher, writer *config.Writer, recorder *Recorder) {
 	writer.OnSaving = func(hash string, origin config.Origin) { watcher.Expect(hash, origin) }
 	// Initial Load is intentionally not recorded: startup is not a change, and
 	// tt_web cannot SELECT config_versions to compare an initial value.
-	// The auth card will pass the signed-in username through Expect. Until then,
+	// TODO(P4): the config save handler must pass the signed-in username. Until then,
 	// actor uses the origin placeholder. diff remains NULL because raw config
 	// changes can contain pasted secrets; a redacted diff is a later card.
 	if recorder != nil {

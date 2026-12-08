@@ -9,23 +9,22 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/theomegabit/threat-tracker/internal/auth"
 	"github.com/theomegabit/threat-tracker/internal/config"
 	"github.com/theomegabit/threat-tracker/internal/configversions"
 	"github.com/theomegabit/threat-tracker/internal/db"
+	"github.com/theomegabit/threat-tracker/internal/httpx"
 	"github.com/theomegabit/threat-tracker/web"
 )
 
-// runWeb serves the embedded UI over plain HTTP.
-//
-// P0 scaffold only: TLS is deliberately absent here. The P1 auth card replaces
-// this with HTTPS on 8443 (certificate loading, HSTS and the rest of the
-// hardening in design §4.4) and adds authentication in front of every route.
+// runWeb serves the embedded UI and authenticated API over HTTPS.
 func runWeb(logger *slog.Logger) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -55,6 +54,33 @@ func runWeb(logger *slog.Logger) int {
 		logger.Error("configuration watcher could not load config", "error", err)
 	}
 	go func() { defer close(watcherDone); _ = watcher.Run(ctx) }()
+	cfg, _ := watcher.Current()
+	if cfg == nil {
+		logger.Error("no valid server configuration")
+		stop()
+		<-watcherDone
+		if recorder != nil {
+			recorder.Close(5 * time.Second)
+		}
+		if pool != nil {
+			pool.Close()
+		}
+		return 1
+	}
+	authService, authErr := auth.New(ctx, pool, cfg.Auth, cfg.Server, logger)
+	if authErr != nil {
+		logger.Error("authentication initialization failed", "error", authErr)
+		stop()
+		<-watcherDone
+		if recorder != nil {
+			recorder.Close(5 * time.Second)
+		}
+		if pool != nil {
+			pool.Close()
+		}
+		return 1
+	}
+	defer func() { stop(); <-authService.Done() }()
 	cleanupDone := make(chan struct{})
 	var cleanupOnce sync.Once
 	startCleanup := func() <-chan struct{} {
@@ -86,6 +112,7 @@ func runWeb(logger *slog.Logger) int {
 						}
 					}()
 				}
+				<-authService.Done()
 				wg.Wait()
 				close(cleanupDone)
 			}()
@@ -107,12 +134,37 @@ func runWeb(logger *slog.Logger) int {
 
 	mux := http.NewServeMux()
 	mux.Handle("GET /healthz", healthHandler())
-	mux.Handle("/", http.FileServerFS(dist))
+	mux.Handle("/api/", authService.Handler())
+	files := http.FileServerFS(dist)
+	mux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", "GET, HEAD")
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if r.URL.Path != "/" {
+			info, statErr := fs.Stat(dist, strings.TrimPrefix(r.URL.Path, "/"))
+			if statErr != nil || info.IsDir() {
+				http.NotFound(w, r)
+				return
+			}
+		}
+		files.ServeHTTP(w, r)
+	}))
+	tlsConfig, err := httpx.TLSConfig(cfg.Server)
+	if err != nil {
+		// The deferred startCleanup waits for auth, watcher and recorder, then
+		// closes the pool on this error path as on every other return.
+		logger.Error("TLS certificate unavailable")
+		<-startCleanup()
+		return 1
+	}
 
 	srv := &http.Server{
 		Addr:              listenAddr(),
-		Handler:           mux,
-		ReadHeaderTimeout: 10 * time.Second,
+		Handler:           httpx.Harden(mux),
+		TLSConfig:         tlsConfig,
+		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       120 * time.Second,
@@ -122,7 +174,7 @@ func runWeb(logger *slog.Logger) int {
 	serveErr := make(chan error, 1)
 	go func() {
 		logger.Info("web listening", "addr", srv.Addr)
-		serveErr <- srv.ListenAndServe()
+		serveErr <- srv.ListenAndServeTLS("", "")
 	}()
 
 	select {

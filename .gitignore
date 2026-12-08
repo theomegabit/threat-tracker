@@ -29,3 +29,6 @@ web/node_modules/
 coverage/
 sbom*.json
 trivy*.json
+
+web/playwright-report/
+web/test-results/
