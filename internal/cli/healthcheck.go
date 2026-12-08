@@ -1,11 +1,13 @@
 package cli
 
 import (
+	"crypto/tls"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -33,11 +35,18 @@ func runHealthcheck(args []string, stderr io.Writer) int {
 		return 1
 	}
 
-	return probeHealth("http://127.0.0.1:"+port+"/healthz", stderr)
+	return probeHealth("https://127.0.0.1:"+port+"/healthz", stderr)
 }
 
 func probeHealth(url string, stderr io.Writer) int {
-	client := &http.Client{
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	// Only the fixed loopback HTTPS probe skips certificate verification.
+	if strings.HasPrefix(url, "https://127.0.0.1:") {
+		// nosemgrep: problem-based-packs.insecure-transport.go-stdlib.bypass-tls-verification.bypass-tls-verification -- loopback-only probe of our own self-signed cert
+		transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: true} // #nosec G402 -- loopback liveness only, including self-signed mode
+	}
+	defer transport.CloseIdleConnections()
+	client := &http.Client{Transport: transport,
 		Timeout: healthCheckTimeout,
 		// Judge the response to the probe itself: a redirect means the health
 		// endpoint is misconfigured, not that a later URL is healthy.

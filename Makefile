@@ -155,3 +155,14 @@ db-e2e: ## Prove migrations and role grants end to end against postgres:17-alpin
 
 config-versions-e2e: ## Prove config change audit writes and outage recovery
 	./scripts/config-versions-e2e.sh
+
+.PHONY: auth-e2e breached-verify breached-rebuild
+
+auth-e2e: ## Prove setup, passkeys, sessions, CSRF and HTTPS headers
+	./scripts/auth-e2e.sh
+
+breached-verify: ## Verify the bundled SecLists passwords offline
+	./scripts/breached-verify.sh
+
+breached-rebuild: ## Download pinned upstream and reproduce the SecLists bundle
+	./scripts/breached-rebuild.sh
