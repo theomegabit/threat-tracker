@@ -42,6 +42,7 @@ func probeHealth(url string, stderr io.Writer) int {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	// Only the fixed loopback HTTPS probe skips certificate verification.
 	if strings.HasPrefix(url, "https://127.0.0.1:") {
+		// nosemgrep: problem-based-packs.insecure-transport.go-stdlib.bypass-tls-verification.bypass-tls-verification -- loopback-only probe of our own self-signed cert
 		transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: true} // #nosec G402 -- loopback liveness only, including self-signed mode
 	}
 	defer transport.CloseIdleConnections()

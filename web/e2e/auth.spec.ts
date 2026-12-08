@@ -212,6 +212,7 @@ test('real database and browser auth contract', async ({ page, context }) => {
       const pre = await slowContext.request.get('/api/session')
       const slowCSRF = (await pre.json()).csrf
       const cookies = await slowContext.cookies()
+      // nosemgrep: problem-based-packs.insecure-transport.js-node.bypass-tls-verification.bypass-tls-verification -- e2e test against the local self-signed test server
       const slow = https.request(`${process.env.TT_AUTH_URL}/api/signin`, { method: 'POST', rejectUnauthorized: false, headers: { 'Content-Type': 'application/json', 'Content-Length': '100', Cookie: cookies.map(c => `${c.name}=${c.value}`).join('; '), 'X-TT-CSRF': slowCSRF } })
       slow.on('error', () => {})
       slow.flushHeaders(); slow.write('{')
