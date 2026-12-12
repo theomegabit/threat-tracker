@@ -19,7 +19,7 @@ services:
     volumes:
       - "${TT_CONFIG_DIR:-./config}:/config:rw"
       - "${TT_CERTS_DIR:-./certs}:/certs:ro"
-      - "${TT_SECRETS_DIR:-./run/secrets}:/run/secrets:ro"
+      - secrets-web:/run/secrets
     networks: [frontend, backend]
     dns: [192.0.2.53] # Block external DNS forwarding; Docker service names still use its embedded resolver.
     restart: unless-stopped
@@ -65,7 +65,7 @@ services:
       no_proxy: postgres,localhost,127.0.0.1
     volumes:
       - "${TT_CONFIG_DIR:-./config}:/config:ro"
-      - "${TT_SECRETS_DIR:-./run/secrets}:/run/secrets:ro"
+      - secrets-worker:/run/secrets
     networks: [backend, egress]
     restart: unless-stopped
     depends_on:
@@ -102,7 +102,7 @@ services:
       TT_DB_USER: tt_migrate
       TT_DB_PASSWORD_FILE: /run/secrets/db_tt_migrate_password
     volumes:
-      - "${TT_SECRETS_DIR:-./run/secrets}:/run/secrets:ro"
+      - secrets-migrate:/run/secrets
     networks: [backend]
     depends_on:
       postgres:
@@ -134,7 +134,7 @@ services:
     command: ["-c", "hba_file=/etc/postgresql/pg_hba.conf", "-c", "password_encryption=scram-sha-256"]
     volumes:
       - postgres-data:/var/lib/postgresql/data
-      - "${TT_SECRETS_DIR:-./run/secrets}:/run/secrets:ro"
+      - secrets-postgres:/run/secrets
     networks: [backend]
     restart: unless-stopped
     read_only: true
@@ -227,3 +227,23 @@ networks:
 
 volumes:
   postgres-data:
+  # Startup secrets (design §4.7). One RAM-backed volume per service, so a
+  # service can only ever see its own files and nothing is written to disk.
+  # `make unlock` fills a running container's volume with `docker cp` (a tar
+  # stream that sets the owner), then the host copy is deleted. Why a volume:
+  #   - a bind mount follows the host directory's inode, so deleting and
+  #     recreating ./run/secrets is invisible to a running container;
+  #   - on native Linux, host files owned by the host user at 0600 are
+  #     unreadable by container uids 65532 and 70, and chown needs root;
+  #   - `docker cp` refuses a read-only root filesystem except onto a volume.
+  # The volume is emptied whenever its container stops, so a restarted service
+  # comes back locked until `make unlock` runs again. Each mode is 0700 for the
+  # service's own uid.
+  secrets-web:
+    driver_opts: {type: tmpfs, device: tmpfs, o: "size=1m,mode=0700,uid=65532,gid=65532,noexec,nosuid,nodev"}
+  secrets-worker:
+    driver_opts: {type: tmpfs, device: tmpfs, o: "size=1m,mode=0700,uid=65532,gid=65532,noexec,nosuid,nodev"}
+  secrets-migrate:
+    driver_opts: {type: tmpfs, device: tmpfs, o: "size=1m,mode=0700,uid=65532,gid=65532,noexec,nosuid,nodev"}
+  secrets-postgres:
+    driver_opts: {type: tmpfs, device: tmpfs, o: "size=1m,mode=0700,uid=70,gid=70,noexec,nosuid,nodev"}

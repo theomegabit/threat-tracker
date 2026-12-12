@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"regexp"
 	"strings"
 )
 
@@ -28,6 +29,7 @@ commands:
   config show          print the effective configuration
   config env           print the resolved environment settings
   config refs          list the secret references the configuration uses
+  config set           set one setting in the configuration file, keeping the rest of the file as it is
   secret seal          seal a value read from stdin (not implemented yet)
   secret rotate-key    rotate the value sealing key (not implemented yet)
   version              print the version
@@ -62,11 +64,12 @@ var commands = []command{
 	{"migrate", "apply database migrations, or print their status", []string{"status"}},
 	{"migrate status", "print the applied and pending schema migrations", nil},
 	{"healthcheck", "request the local /healthz endpoint and exit 0 on 200", nil},
-	{"config", "inspect and validate the configuration", []string{"validate", "show", "env", "refs"}},
+	{"config", "inspect and validate the configuration", []string{"validate", "show", "env", "refs", "set"}},
 	{"config validate", "validate the configuration file", nil},
 	{"config show", "print the effective configuration", nil},
 	{"config env", "print the resolved environment settings", nil},
 	{"config refs", "list the secret references the configuration uses", nil},
+	{"config set", "set one non-secret setting (config set PATH VALUE [--file PATH]); VALUE is visible in the process list", nil},
 	{"secret", "seal secret values and manage the sealing key", []string{"seal", "rotate-key"}},
 	{"secret seal", "seal a value read from stdin (not implemented yet, P1)", nil},
 	{"secret rotate-key", "rotate the value sealing key (not implemented yet, P1)", nil},
@@ -89,7 +92,7 @@ func lookup(name string) (command, bool) {
 
 // Run dispatches args and returns the process exit code.
 func Run(args []string, version string, stdout, stderr io.Writer) int {
-	logger := slog.New(slog.NewJSONHandler(stderr, nil))
+	logger := slog.New(slog.NewJSONHandler(stderr, &slog.HandlerOptions{ReplaceAttr: redactAttr}))
 
 	if len(args) == 0 {
 		writeString(stderr, usage)
@@ -154,6 +157,8 @@ func Run(args []string, version string, stdout, stderr io.Writer) int {
 		return runHealthcheck(rest, stderr)
 	case "config validate", "config show", "config env", "config refs":
 		return runConfig(cmd.name, rest, stdout, stderr)
+	case "config set":
+		return runConfigSet(rest, stdout, stderr)
 	case "migrate":
 		return runMigrate(logger, stdout, false)
 	case "migrate status":
@@ -161,6 +166,51 @@ func Run(args []string, version string, stdout, stderr io.Writer) int {
 	default:
 		return notImplemented(stderr, cmd.name)
 	}
+}
+
+// secretKeyParts are the lower-case fragments that mark a log attribute key as
+// holding a secret.
+var secretKeyParts = []string{"password", "passwd", "secret", "token", "key", "authorization", "cookie", "credential"}
+
+// shownKeys are attributes that carry a secret on purpose: the operator needs
+// the one-time first-run setup token from the log (README, "make up"). It
+// expires after an hour and is spent on first use.
+var shownKeys = map[string]bool{"setup_token": true}
+
+// tokenRe matches the shapes of common credentials inside a log value: a
+// Bearer/Basic header, a JWT, well-known API token prefixes, and a 48-digit hex
+// string, which is the shape `make init` generates for the database passwords.
+// Code that reads a secret file never puts the content in an error; this is the
+// second line of defence for anything that slips through.
+var tokenRe = regexp.MustCompile(`(?i)\b(?:bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*|\b(?:sk-|ghp_|gho_|ghs_|github_pat_|xox[abprs]-|AKIA)[A-Za-z0-9_-]{10,}|\b[0-9a-f]{48}\b`)
+
+// redactAttr hides the value of any attribute whose key names a secret and any
+// token-shaped text in string and error values (design §4.7).
+func redactAttr(groups []string, a slog.Attr) slog.Attr {
+	if len(groups) == 0 {
+		switch a.Key {
+		case slog.TimeKey, slog.LevelKey:
+			return a
+		case slog.MessageKey:
+			return slog.String(a.Key, tokenRe.ReplaceAllString(a.Value.String(), "[REDACTED]"))
+		}
+	}
+	if shownKeys[a.Key] {
+		return a
+	}
+	key := strings.ToLower(a.Key)
+	for _, part := range secretKeyParts {
+		if strings.Contains(key, part) {
+			return slog.String(a.Key, "[REDACTED]")
+		}
+	}
+	switch v := a.Value.Any().(type) {
+	case string:
+		return slog.String(a.Key, tokenRe.ReplaceAllString(v, "[REDACTED]"))
+	case error:
+		return slog.String(a.Key, tokenRe.ReplaceAllString(v.Error(), "[REDACTED]"))
+	}
+	return a
 }
 
 // isHelp reports whether arg is a help flag.

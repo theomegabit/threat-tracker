@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -383,9 +384,43 @@ func semanticIssues(c *Config) []Issue {
 				Message: "secret field must be a reference (op://, keychain://, aws-sm://, sealed:v1: or file:///), not a plain value",
 			})
 		}
+		if name, ok := ReservedFileSecret(ref.Ref); ok {
+			issues = append(issues, Issue{
+				Path:    ref.Path,
+				Message: fmt.Sprintf("file reference names %s, a startup secret that belongs to another service; use a different file name", name),
+			})
+		}
 	}
 
 	return issues
+}
+
+// reservedFileSecrets are the startup secret files unlock delivers to the
+// database and to services other than the worker. The worker may not name them
+// in a file:// reference, or a config edit would copy another service's
+// password into its volume. Its own password is the one exception.
+var reservedFileSecrets = map[string]bool{
+	"db_postgres_password":   true,
+	"db_tt_migrate_password": true,
+	"db_tt_web_password":     true,
+}
+
+// ReservedFileSecret reports the file name when ref is a file:///run/secrets
+// reference to a startup secret the worker must not read.
+func ReservedFileSecret(ref SecretRef) (name string, reserved bool) {
+	const prefix = "file://"
+	s := string(ref)
+	if !strings.HasPrefix(s, prefix) {
+		return "", false
+	}
+	p := path.Clean(strings.TrimPrefix(s, prefix))
+	if path.Dir(p) != "/run/secrets" {
+		return "", false
+	}
+	name = path.Base(p)
+	// Host file systems (macOS) are case-insensitive, so DB_POSTGRES_PASSWORD
+	// in the store is the same file as db_postgres_password.
+	return name, reservedFileSecrets[strings.ToLower(name)]
 }
 
 // sourceIssues checks source ids, their uniqueness, and the poll interval.

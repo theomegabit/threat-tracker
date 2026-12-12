@@ -11,6 +11,10 @@
 /config/threattracker.yaml
 /config/.history/
 
+# TLS certificates and keys (server.tls.mode: files). Only the placeholder is tracked.
+/certs/*
+!/certs/.gitkeep
+
 # Environment files anywhere, except the committed example.
 .env*
 !.env.example

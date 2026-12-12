@@ -170,6 +170,8 @@ ThreatTracker is meant to run on a laptop or behind a VPN, but it is built as if
 
 Requirements: Docker (Docker Desktop on macOS works), `make`, and whichever secret store you pick (for example the 1Password CLI, `op`).
 
+Platforms: tested on macOS. Linux, and Windows through WSL2 (run the `make` commands inside WSL2's Ubuntu), are planned but not yet tested end to end. The macOS Keychain secret store works only on macOS.
+
 ```bash
 git clone https://github.com/theomegabit/threat-tracker.git
 cd threat-tracker
@@ -182,7 +184,7 @@ Open `https://localhost:8443`, enter the setup token from the log, and create yo
 Other commands:
 
 ```bash
-make unlock            # reload startup secrets after a worker restart
+make unlock            # deliver startup secrets again after a service restarted locked
 make logs              # follow service logs
 make config-validate   # check config/threattracker.yaml
 make backup            # dump the database to ./backups/
@@ -212,7 +214,9 @@ The config file never contains a plain secret. A secret field holds one of these
 | macOS Keychain | `keychain://threattracker/reddit-client-secret` | Read on the host when the stack starts, because containers cannot reach the Keychain. Run `make unlock` after changing one. |
 | AWS Secrets Manager | `aws-sm://threattracker/reddit#client_secret` | Uses an IAM role or the AWS default credential chain. Static keys in config are refused. |
 | Encrypted in config | `sealed:v1:…` | A key you paste into the UI is encrypted straight away (see below). |
-| Plain file | `file:///run/secrets/reddit_client_secret` | For testing. |
+| Plain file | `file:///run/secrets/reddit_client_secret` | For testing. Put the file in `./secrets/` (here `./secrets/reddit_client_secret`); `make unlock` delivers it to the worker, which reads it once at start. |
+
+**Startup secrets.** `make init` (provider 5, plain files) creates the database passwords in `./secrets/` (directory 0700, files 0600, git-ignored). `make up` and `make unlock` copy each service's files to `./run/secrets/<service>/`, push them into that container's RAM-backed volume, wait until every service reports healthy (each becomes healthy only after loading its secrets into memory) and then delete `./run/secrets/`. A service that restarts has lost its files and comes back *locked*: it logs one line naming `make unlock`, reports unhealthy and does not crash-loop. Run `make unlock` to bring it back; the worker records an `unlock` event in the audit log. Postgres needs its password files only the first time its data directory is created. Only one unlock runs at a time (a lock under `./run/`); a second one waits for the first. A `file://` reference may not name another service's startup secret (the four `db_*_password` files; the worker's own is allowed), and web answers `503 locked` on every route until it is unlocked. `threattracker config set` is for non-secret settings: its value is visible in the process list.
 
 **How pasted keys are protected.** Values are sealed with a libsodium sealed box: X25519 key exchange with XSalsa20-Poly1305. The `web` service encrypts using only the worker's public key, so it can never decrypt what it stores. The worker's private key is kept in your chosen secret store and held only in memory. Secrets are never sent back to the browser, and logs redact them.
 
@@ -229,6 +233,7 @@ The UI reads and writes the same file:
 - **Editing the file by hand** shows up in the UI within seconds, with no restart.
 - **An invalid edit** is rejected: the app keeps running on the last good version and shows you the error.
 - **Only server address/TLS settings and the secrets provider** need `make up` to take effect.
+- **On native Linux**, the containers run as uid 65532 and the `config/` directory belongs to you, so the file is readable (0644, holds only references) but UI saves fail until `config/` is writable by that uid; web says so at start. Details, and the `./certs` rule for your own TLS files, are in `config/README.md`.
 
 The repository will ship `config/threattracker.example.yaml`, with every option commented, and a JSON Schema so editors such as VS Code can autocomplete and validate it.
 

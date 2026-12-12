@@ -18,7 +18,7 @@ GO_BUILD := CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(V
 .PHONY: help web build lint image sbom scan noshell config-e2e compose-e2e \
         init up unlock down logs restart backup \
         config-validate config-show security-check require-compose \
-        db-e2e config-versions-e2e
+        db-e2e config-versions-e2e secrets-e2e
 
 help: ## Show this help
 	@echo "ThreatTracker targets:"
@@ -80,10 +80,10 @@ noshell: ## Succeed only if the image has no shell
 
 # ── Operations ────────────────────────────────────────────────────────────
 
-init: ## Choose where secrets live (P0: prints the config line only)
+init: ## Choose where secrets live and create the startup secrets
 	./scripts/init.sh
 
-up: require-compose ## Start the Compose stack with local development secrets
+up: require-compose ## Start the stack: build, unlock (deliver secrets), wait until loaded
 	@set -euo pipefail; \
 	if ! bind=$$(./scripts/read-bind.sh); then \
 		echo "up: scripts/read-bind.sh failed; not starting the stack" >&2; \
@@ -102,13 +102,13 @@ up: require-compose ## Start the Compose stack with local development secrets
 	if [ "$$addr" = "0.0.0.0" ]; then \
 		printf '\n!!! WARNING: server.bind_addr is 0.0.0.0.\n!!! The UI will listen on every interface, not just this Mac.\n!!! Set server.bind_addr to 127.0.0.1 or a VPN address in\n!!! config/threattracker.yaml unless that is what you want.\n\n' >&2; \
 	fi; \
-	./scripts/dev-secrets.sh; \
 	mkdir -p certs; \
 	export TT_BIND_ADDR="$$addr" TT_PORT="$$port"; \
 	echo "Publishing on $$addr:$$port"; \
-	docker compose up -d --build --wait
+	docker compose build; \
+	./scripts/unlock.sh
 
-unlock: ## Reload startup secrets after a worker restart (P0: stub)
+unlock: require-compose ## Deliver startup secrets again (after a restart left a service locked)
 	./scripts/unlock.sh
 
 down: require-compose ## Stop the stack
@@ -155,6 +155,9 @@ db-e2e: ## Prove migrations and role grants end to end against postgres:17-alpin
 
 config-versions-e2e: ## Prove config change audit writes and outage recovery
 	./scripts/config-versions-e2e.sh
+
+secrets-e2e: ## Prove startup secret delivery, unlock-and-delete and the locked state
+	./scripts/secrets-e2e.sh
 
 .PHONY: auth-e2e breached-verify breached-rebuild
 

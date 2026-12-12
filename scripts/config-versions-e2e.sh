@@ -4,6 +4,8 @@ set -euo pipefail
 
 postgres_image='postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73'
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+# shellcheck source=redact.sh
+. "$root/scripts/redact.sh"
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/tt-config-versions.XXXXXX")
 container="tt-config-versions-$$"
 volume="tt-config-versions-data-$$"
@@ -51,7 +53,7 @@ for _ in $(seq 1 90); do
   if docker exec --user postgres "$container" pg_isready -q -U postgres -d threattracker; then ready=1; break; fi
   sleep 1
 done
-[ "$ready" -eq 1 ] || { docker logs "$container" >&2; exit 1; }
+[ "$ready" -eq 1 ] || { docker logs "$container" 2>&1 | redact >&2; exit 1; }
 migrated=0
 for _ in $(seq 1 60); do
   if (cd "$root" && go run ./cmd/threattracker migrate) >"$tmp/migrate.log" 2>&1; then

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -21,6 +22,7 @@ import (
 	"github.com/theomegabit/threat-tracker/internal/configversions"
 	"github.com/theomegabit/threat-tracker/internal/db"
 	"github.com/theomegabit/threat-tracker/internal/httpx"
+	"github.com/theomegabit/threat-tracker/internal/secrets"
 	"github.com/theomegabit/threat-tracker/web"
 )
 
@@ -32,6 +34,43 @@ func runWeb(logger *slog.Logger) int {
 	configFile := os.Getenv(configEnv)
 	if configFile == "" {
 		configFile = defaultConfigPath
+	}
+	// Unreadable config is a deployment error, so say so before waiting on
+	// anything. Read-only config is survivable: hand edits still apply, but the
+	// UI cannot save, and that is said here rather than on the first save.
+	f, openErr := os.Open(configFile) // #nosec G304 G703 -- operator-provided config path
+	if openErr != nil {
+		logger.Error("configuration file cannot be read", "path", configFile, "error", config.ExplainReadError(configFile, openErr))
+		return 1
+	}
+	_ = f.Close()
+	if err := config.CheckWritable(configFile); err != nil {
+		logger.Error("configuration directory is not writable: changes made in the UI cannot be saved (hand edits to the file still apply). On native Linux the config directory belongs to the host user; see config/README.md",
+			"dir", filepath.Dir(configFile), "uid", os.Getuid(), "error", err)
+	}
+	// Locked until `make unlock` delivers the database password: every route
+	// answers 503 "locked" meanwhile, so the container health check stays
+	// unhealthy and says why. The password is then loaded into memory and the
+	// file is never read again.
+	if path := db.PasswordFilePath(); path != "" {
+		stopLocked := func() {}
+		if len(secrets.Missing(path)) > 0 {
+			var lockedErr error
+			if stopLocked, lockedErr = serveLocked(ctx, logger, configFile); lockedErr != nil {
+				// A deployment error, reported now rather than after unlock
+				// delivers the password: the same exit as the unlocked path.
+				return 1
+			}
+		}
+		_, err := secrets.WaitUnlocked(ctx, logger, "web", path)
+		stopLocked()
+		if err != nil {
+			return 0
+		}
+		if err := db.LoadPassword(); err != nil {
+			logger.Warn("database password unavailable", "error", err)
+		}
+		secrets.Consume(path)
 	}
 	watcher := config.NewWatcher(configFile, 0, logger)
 	var pool *pgxpool.Pool
@@ -155,7 +194,7 @@ func runWeb(logger *slog.Logger) int {
 	if err != nil {
 		// The deferred startCleanup waits for auth, watcher and recorder, then
 		// closes the pool on this error path as on every other return.
-		logger.Error("TLS certificate unavailable")
+		logTLSError(logger, err)
 		<-startCleanup()
 		return 1
 	}
@@ -258,4 +297,64 @@ func healthHandler() http.Handler {
 		// A failed write cannot be reported to a client that is already gone.
 		_, _ = io.WriteString(w, "ok")
 	})
+}
+
+// lockedHandler answers every request with 503 and the body "locked".
+func lockedHandler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = io.WriteString(w, "locked")
+	})
+}
+
+// serveLocked listens on the web address while the database password is
+// missing and answers every route with lockedHandler. It needs the server
+// section of the config for the TLS settings; without a usable one it serves
+// nothing, as web did before it had a locked state. A TLS certificate that
+// cannot be used is a deployment error and is logged and returned here, not
+// after the password arrives, with the same message as the unlocked path. The
+// returned function closes the listener so the real server can take the port.
+func serveLocked(ctx context.Context, logger *slog.Logger, configFile string) (stop func(), err error) {
+	raw, err := os.ReadFile(configFile) // #nosec G304 G703 -- operator-provided config path
+	if err != nil {
+		return func() {}, nil
+	}
+	cfg, issues := config.CheckRaw(raw)
+	if cfg == nil || config.HasErrors(issues) {
+		return func() {}, nil
+	}
+	tlsConfig, err := httpx.TLSConfig(cfg.Server)
+	if err != nil {
+		logTLSError(logger, err)
+		return func() {}, err
+	}
+	srv := &http.Server{
+		Addr:              listenAddr(),
+		Handler:           lockedHandler(),
+		TLSConfig:         tlsConfig,
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+	go func() {
+		if err := srv.ListenAndServeTLS("", ""); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			logger.Warn("locked web listener stopped", "error", err)
+		}
+	}()
+	return func() {
+		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+		defer cancel()
+		if srv.Shutdown(shutdownCtx) != nil {
+			_ = srv.Close()
+		}
+	}, nil
+}
+
+// logTLSError reports an unusable TLS certificate. Only a permission error is
+// spelled out: it names a path and the fix, never anything read from the key.
+func logTLSError(logger *slog.Logger, err error) {
+	if errors.Is(err, fs.ErrPermission) {
+		logger.Error("TLS certificate unavailable", "error", err)
+	} else {
+		logger.Error("TLS certificate unavailable")
+	}
 }

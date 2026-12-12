@@ -8,11 +8,13 @@ import (
 	"net/url"
 	"os"
 	"strconv"
-	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/theomegabit/threat-tracker/internal/secrets"
 )
 
 // Environment variables that describe the database connection. The password is
@@ -101,7 +103,48 @@ func PoolConfig() (*pgxpool.Config, error) {
 	return cfg, nil
 }
 
-// loadSettings resolves every TT_DB_* variable and reads the password file.
+// The password is read from its file once, by LoadPassword, and then kept in
+// memory: the file lives in a tmpfs the unlock step fills and a restart empties,
+// so a running process must not depend on it staying there.
+var (
+	passwordMu    sync.Mutex
+	passwordPath  string
+	passwordValue string
+)
+
+// PasswordFilePath returns the file TT_DB_PASSWORD_FILE names, or "".
+func PasswordFilePath() string {
+	return os.Getenv(envPasswordFile)
+}
+
+// LoadPassword reads the password file and keeps the value in memory. Later
+// connection settings use that value, so reconnects work after the file is gone.
+func LoadPassword() error {
+	path := os.Getenv(envPasswordFile)
+	password, err := readPasswordFile(path)
+	if err != nil {
+		return err
+	}
+	passwordMu.Lock()
+	passwordPath, passwordValue = path, password
+	passwordMu.Unlock()
+	return nil
+}
+
+// password returns the in-memory password for TT_DB_PASSWORD_FILE, falling back
+// to reading the file for callers that never called LoadPassword.
+func password() (string, error) {
+	path := os.Getenv(envPasswordFile)
+	passwordMu.Lock()
+	if passwordValue != "" && passwordPath == path {
+		defer passwordMu.Unlock()
+		return passwordValue, nil
+	}
+	passwordMu.Unlock()
+	return readPasswordFile(path)
+}
+
+// loadSettings resolves every TT_DB_* variable and the password.
 func loadSettings() (settings, error) {
 	s := settings{
 		host:    envOrDefault(envHost, defaultHost),
@@ -113,7 +156,7 @@ func loadSettings() (settings, error) {
 
 	// The password file is checked first so a missing or unsafe secret is
 	// reported even when another setting is also wrong.
-	password, err := readPasswordFile(os.Getenv(envPasswordFile))
+	pw, err := password()
 	if err != nil {
 		return settings{}, err
 	}
@@ -129,7 +172,7 @@ func loadSettings() (settings, error) {
 			envSSLMode, s.sslMode)
 	}
 
-	s.password = password
+	s.password = pw
 	return s, nil
 }
 
@@ -157,39 +200,17 @@ func (s settings) apply(cfg *pgx.ConnConfig) {
 	cfg.RuntimeParams["application_name"] = applicationName
 }
 
-// readPasswordFile returns the password stored in path. The file must exist,
-// must be a regular file, must not be world-readable and must not be empty
-// once trailing newlines are removed.
+// readPasswordFile returns the password stored in path. The file must be a
+// regular file reached without a symlink, must not be readable by group or
+// others, must be small and must not be empty once trailing newlines are
+// removed. An error names the path, never the content.
 func readPasswordFile(path string) (string, error) {
 	if path == "" {
 		return "", fmt.Errorf("%s is not set", envPasswordFile)
 	}
-
-	// #nosec G304 G703 -- the path is an operator-supplied configuration value
-	// (TT_DB_PASSWORD_FILE), not data from an untrusted request.
-	info, err := os.Stat(path)
+	password, err := secrets.Read(path)
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", envPasswordFile, err)
-	}
-	if !info.Mode().IsRegular() {
-		return "", fmt.Errorf("%s: %s is not a regular file", envPasswordFile, path)
-	}
-	if perm := info.Mode().Perm(); perm&0o004 != 0 {
-		return "", fmt.Errorf("%s: %s is world-readable (mode %04o); remove the others-read bit",
-			envPasswordFile, path, perm)
-	}
-
-	// #nosec G304 G703 -- same operator-supplied path as the Stat above.
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return "", fmt.Errorf("%s: %w", envPasswordFile, err)
-	}
-
-	// A trailing newline is an artefact of how secrets are often written to a
-	// file; a password never ends with one on purpose.
-	password := strings.TrimRight(string(raw), "\r\n")
-	if password == "" {
-		return "", fmt.Errorf("%s: %s is empty", envPasswordFile, path)
 	}
 	return password, nil
 }

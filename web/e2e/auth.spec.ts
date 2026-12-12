@@ -8,6 +8,13 @@ const token = process.env.TT_SETUP_TOKEN || ''
 function sql(query: string): string {
   return execFileSync('docker', ['exec', '-i', '--user', 'postgres', process.env.TT_AUTH_POSTGRES!, 'psql', '-X', '-q', '-w', '-A', '-t', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres', '-d', 'threattracker', '-c', query], { encoding: 'utf8' }).trim()
 }
+
+// A restarted web is locked until its secrets are delivered again, so a restart
+// is followed by an unlock; the environment carries the compose project.
+function restartWeb() {
+  execFileSync('docker', ['compose', '-p', process.env.TT_AUTH_PROJECT!, '-f', 'compose.yaml', '-f', process.env.TT_AUTH_COMPOSE_OVERRIDE!, 'restart', 'web'], { cwd: '..', stdio: 'pipe' })
+  execFileSync('./scripts/unlock.sh', { cwd: '..', stdio: 'pipe' })
+}
 async function call(page: Page, path: string, method = 'GET', body?: unknown, csrf?: string) {
   return page.evaluate(async ({ path, method, body, csrf }) => {
     const response = await fetch(`/api/${path}`, { method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', ...(csrf === undefined ? {} : { 'X-TT-CSRF': csrf }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
@@ -108,7 +115,7 @@ test('real database and browser auth contract', async ({ page, context }) => {
     })
     await proof('password enrolment signin is limited and audited with stage', async () => {
       expect((await call(page, 'signout', 'POST', {}, await csrf(page))).status).toBe(200)
-      execFileSync('docker', ['compose', '-p', process.env.TT_AUTH_PROJECT!, '-f', 'compose.yaml', '-f', process.env.TT_AUTH_COMPOSE_OVERRIDE!, 'restart', 'web'], { cwd: '..', stdio: 'pipe' })
+      restartWeb()
       await expect.poll(async () => { try { return (await call(page, 'session')).body.setup } catch { return false } }, { timeout: 15_000 }).toBe(true)
       const result = await call(page, 'signin', 'POST', { username: ' ADMIN ', password }, await csrf(page))
       expect(result.status).toBe(200); expect(result.body.enrolment).toBe(true)
@@ -174,7 +181,7 @@ test('real database and browser auth contract', async ({ page, context }) => {
         expect(execFileSync('docker', ['inspect', '-f', '{{.State.OOMKilled}}', web], { encoding: 'utf8' }).trim()).toBe('false')
         }
       } finally { sql(`UPDATE tt.users SET password_hash='${saved}'`) }
-      execFileSync('docker', ['compose', '-p', process.env.TT_AUTH_PROJECT!, '-f', 'compose.yaml', '-f', process.env.TT_AUTH_COMPOSE_OVERRIDE!, 'restart', 'web'], { cwd: '..', stdio: 'pipe' })
+      restartWeb()
       await expect.poll(async () => { try { return (await call(page, 'session')).status } catch { return 0 } }, { timeout: 15_000 }).toBe(200)
       await page.reload()
       await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible()

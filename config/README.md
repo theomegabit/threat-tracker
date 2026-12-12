@@ -36,4 +36,23 @@ Secret fields take a reference, never a plain value. Accepted formats:
 - `keychain://threattracker/item-name`
 - `aws-sm://threattracker/item#json_key`
 - `sealed:v1:BASE64…` (from `threattracker secret seal`)
-- `file:///run/secrets/name`
+- `file:///run/secrets/name` (the file is `./secrets/name` on the host; `make unlock` delivers it to the worker)
+
+## File access in the containers
+
+The services run as uid 65532, not as the host user. `make init` therefore
+creates `config/threattracker.yaml` with mode 0644: it holds only references
+and sealed values, never a plain secret. The files that do hold secrets stay
+private (`./secrets` 0700/0600, delivered by `make unlock`).
+
+- **Reading** works on native Linux and on Docker Desktop/OrbStack.
+- **Saving from the UI** needs uid 65532 to write in `config/`. On native Linux
+  the directory belongs to the host user (0755), so web logs an error at start
+  ("configuration directory is not writable") and UI saves fail; hand edits to
+  the file still apply. Docker Desktop and OrbStack map ownership and are not
+  affected.
+- **TLS from files** (`server.tls.mode: files`): put the certificate and key in
+  `./certs` and make both readable by uid 65532 (for example `sudo chown 65532
+  certs/tls.key && chmod 0400 certs/tls.key`). Otherwise web stops with
+  "tls files: ... permission denied ... must be readable by uid 65532".
+  Everything in `./certs` except `.gitkeep` is git-ignored.

@@ -1,13 +1,20 @@
 #!/usr/bin/env bash
-# ThreatTracker init: ask where secrets should live.
+# ThreatTracker init: ask where secrets should live and create the startup
+# secrets for that choice (design §4.7).
 #
-# P0 stub. It records the choice by printing the config line it would write and
-# stops there: it generates no secrets and creates no files.
+# Only the `file` provider is implemented: it generates the database role
+# passwords into ./secrets (directory 0700, files 0600, git-ignored; nothing is
+# printed) and records `secrets.provider: file` in config/threattracker.yaml.
+# Running it again keeps what exists. The other providers print
+# "not implemented yet" and exit 2 until their cards land.
 #
 # Non-interactive: TT_SECRETS_PROVIDER=onepassword|keychain|aws-sm|sealed|file
 # skips the prompt. Anything else exits 2.
 
 set -euo pipefail
+
+# shellcheck source=secrets-common.sh
+. "$(dirname -- "${BASH_SOURCE[0]}")/secrets-common.sh"
 
 provider_name=
 provider_value=
@@ -57,6 +64,58 @@ else
 fi
 
 printf '\nSelected: %s\n\n' "$provider_name"
-printf 'The line this would add to config/threattracker.yaml:\n\n'
-printf 'secrets.provider: %s\n\n' "$provider_value"
-printf 'secret generation arrives in P1 (secrets card)\n'
+if provider_not_ready "$provider_value" init; then
+  exit 2
+fi
+
+# Run the threattracker CLI: the built binary when there is one, otherwise from
+# source (the same rule the Makefile's config targets use).
+tt() {
+  if [ -x "$repo_root/bin/threattracker" ]; then
+    "$repo_root/bin/threattracker" "$@"
+  else
+    (cd "$repo_root" && go run ./cmd/threattracker "$@")
+  fi
+}
+
+umask 077
+mkdir -p "$store_dir"
+chmod 0700 "$store_dir"
+
+# A stack started before this card kept its passwords in ./run/secrets, and
+# its Postgres volume was initialised with them. Adopt them rather than
+# generate new ones that the existing database would reject.
+adopt_legacy
+generated=0 kept=0
+for name in $all_secret_names; do
+  dst=$store_dir/$name
+  if [ -s "$dst" ]; then
+    kept=$((kept + 1))
+  else
+    openssl rand -hex 24 >"$dst"
+    generated=$((generated + 1))
+  fi
+  chmod 0600 "$dst"
+done
+# adopt_legacy counted the adopted files as present; report them separately.
+kept=$((kept - adopted))
+rmdir "$stage_dir" 2>/dev/null || true
+if [ "$legacy_unsafe" -gt 0 ]; then
+  printf 'init: %s old ./run/secrets file(s) differ from ./secrets and were left in place; compare them before deleting\n' "$legacy_unsafe" >&2
+fi
+
+# The services run as uid 65532, not as the host user, so on native Linux the
+# config must be world-readable: it holds only references and sealed values,
+# never a plain secret (design §4.7), and init's umask 077 would otherwise leave
+# it 0600. Its directory stays as the checkout made it (0755): the services can
+# read it but cannot save UI changes there (see config/README.md).
+if [ ! -f "$config_file" ]; then
+  (umask 022 && mkdir -p "$(dirname -- "$config_file")")
+  cp "$repo_root/config/threattracker.example.yaml" "$config_file"
+fi
+chmod 0644 "$config_file"
+tt config set secrets.provider file --file "$config_file"
+
+printf 'Startup secrets in ./secrets: %s created, %s kept, %s adopted from the old ./run/secrets.\n' \
+  "$generated" "$kept" "$adopted"
+printf 'Config: secrets.provider is "file". Run "make up" next.\n'

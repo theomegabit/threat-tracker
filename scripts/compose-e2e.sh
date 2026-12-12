@@ -5,6 +5,8 @@
 set -uo pipefail
 
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+# shellcheck source=redact.sh
+. "$repo_root/scripts/redact.sh"
 project="tt-e2e-$(date +%s)-$$"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/tt-compose-e2e.XXXXXX") || exit 1
 export BUILDX_CONFIG="$scratch/buildx"
@@ -39,9 +41,10 @@ server:
 YAML
 chmod 0700 "$scratch/secrets"
 TT_CONFIG_DIR="$scratch/config"
-TT_SECRETS_DIR="$scratch/secrets"
 TT_CERTS_DIR="$scratch/certs"
-export TT_CONFIG_DIR TT_SECRETS_DIR TT_CERTS_DIR
+export TT_CONFIG_DIR TT_CERTS_DIR
+export TT_SECRETS_STORE="$scratch/secrets" TT_SECRETS_STAGE="$scratch/run-secrets"
+export COMPOSE_PROJECT_NAME="$project" COMPOSE_FILE="${TT_E2E_COMPOSE_FILE:-$repo_root/compose.yaml}"
 export TT_CONFIG="$scratch/config/threattracker.yaml"
 bind=$("$repo_root/scripts/read-bind.sh") || { fail 'read bind settings from throwaway config'; exit 1; }
 TT_BIND_ADDR=${bind% *}
@@ -49,8 +52,8 @@ TT_PORT=${bind#* }
 export TT_BIND_ADDR TT_PORT
 pass "read bind settings from throwaway config ($TT_BIND_ADDR:$TT_PORT)"
 
-if "$repo_root/scripts/dev-secrets.sh"; then pass 'generate isolated startup secrets'; else fail 'generate isolated startup secrets'; exit 1; fi
-if "${compose[@]}" up -d --build; then pass 'build and start isolated stack'; else fail 'build and start isolated stack'; exit 1; fi
+if env TT_SECRETS_PROVIDER=file "$repo_root/scripts/init.sh" >/dev/null; then pass 'generate isolated startup secrets'; else fail 'generate isolated startup secrets'; exit 1; fi
+if "${compose[@]}" build >/dev/null && "$repo_root/scripts/unlock.sh"; then pass 'build and start isolated stack'; else fail 'build and start isolated stack'; exit 1; fi
 
 web_id=$("${compose[@]}" ps -q web 2>/dev/null)
 worker_id=$("${compose[@]}" ps -q worker 2>/dev/null)
@@ -73,7 +76,8 @@ done
 if [ "$ready" -eq 1 ]; then pass 'all long-running services healthy and migrate exited 0'; else
   fail 'all long-running services healthy and migrate exited 0'
   "${compose[@]}" ps
-  "${compose[@]}" logs --no-color --tail=60 || true
+  # Public CI log: web logs the first-run setup token, so mask it.
+  "${compose[@]}" logs --no-color --tail=60 2>&1 | redact || true
   exit 1
 fi
 
@@ -97,11 +101,11 @@ import json, subprocess, sys
 import os
 web, worker, proxy, postgres, migrate, project, config, secrets, certs = sys.argv[1:]
 expected = {
-  "web": (web, {"/config": (config, "rw"), "/certs": (certs, "ro"), "/run/secrets": (secrets, "ro")}, {"frontend", "backend"}, "unless-stopped"),
-  "worker": (worker, {"/config": (config, "ro"), "/run/secrets": (secrets, "ro")}, {"backend", "egress"}, "unless-stopped"),
+  "web": (web, {"/config": (config, "rw"), "/certs": (certs, "ro"), "/run/secrets": ("volume", "rw")}, {"frontend", "backend"}, "unless-stopped"),
+  "worker": (worker, {"/config": (config, "ro"), "/run/secrets": ("volume", "rw")}, {"backend", "egress"}, "unless-stopped"),
   "egress-proxy": (proxy, {}, {"egress", "internet"}, "unless-stopped"),
-  "postgres": (postgres, {"/var/lib/postgresql/data": ("volume", "rw"), "/run/secrets": (secrets, "ro")}, {"backend"}, "unless-stopped"),
-  "migrate": (migrate, {"/run/secrets": (secrets, "ro")}, {"backend"}, "no"),
+  "postgres": (postgres, {"/var/lib/postgresql/data": ("volume", "rw"), "/run/secrets": ("volume", "rw")}, {"backend"}, "unless-stopped"),
+  "migrate": (migrate, {"/run/secrets": ("volume", "rw")}, {"backend"}, "no"),
 }
 bad = 0
 for name, (cid, mounts_expected, networks_expected, restart_expected) in expected.items():

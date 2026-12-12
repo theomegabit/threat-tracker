@@ -209,7 +209,7 @@ func (s *Service) run(ctx context.Context) {
 				s.setupHash, s.setupExpiry = hash, expiry
 				s.stateMu.Unlock()
 				if !exists {
-					s.logger.Warn("first-run setup token", "token", token, "expires_at", expiry.UTC())
+					s.logger.Warn("first-run setup token", "setup_token", token, "expires_at", expiry.UTC())
 				}
 			}
 		}

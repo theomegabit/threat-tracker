@@ -235,3 +235,107 @@ func printConfigRefs(cfg *config.Config, stdout io.Writer) {
 		writef(stdout, "%s\t%s\n", use.Path, use.Ref.String())
 	}
 }
+
+// runConfigSet sets one setting to a string value, for example
+// "config set secrets.provider file". The edit keeps every other byte of the
+// file, and the result must still be a valid configuration or nothing is
+// written. The value is an argument, so it is visible in the process list:
+// `config set` is for non-secret settings. Validation already refuses a plain
+// value in a secret field; use a reference there.
+func runConfigSet(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("config set", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() {
+		writef(stderr, "usage: threattracker config set [--file PATH] PATH VALUE\n")
+	}
+	file := fs.String(configFileFlag, "", "configuration file (default $"+configEnv+" or "+defaultConfigPath+")")
+	if err := fs.Parse(interleaveFlags(args)); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if fs.NArg() != 2 {
+		fs.Usage()
+		return 2
+	}
+	key, value := fs.Arg(0), fs.Arg(1)
+	path := *file
+	if path == "" {
+		path = os.Getenv(configEnv)
+	}
+	if path == "" {
+		path = defaultConfigPath
+	}
+
+	raw, err := os.ReadFile(path) // #nosec G304 G703 -- the operator names the config file
+	if err != nil {
+		writef(stderr, "config set: %v\n", err)
+		return 2
+	}
+	edited, err := setPath(raw, key, value)
+	if err != nil {
+		writef(stderr, "config set: %v\n", err)
+		return 2
+	}
+	if bytes.Equal(edited, raw) {
+		writef(stdout, "%s already set\n", key)
+		return 0
+	}
+	w := &config.Writer{Path: path}
+	if _, err := w.Save(edited, config.Hash(raw)); err != nil {
+		var invalid *config.InvalidError
+		if errors.As(err, &invalid) {
+			for _, issue := range invalid.Issues {
+				printIssue(stderr, path, issue)
+			}
+			return 1
+		}
+		writef(stderr, "config set: %v\n", err)
+		return 1
+	}
+	writef(stdout, "set %s\n", key)
+	return 0
+}
+
+// setPath sets key to value. When a parent mapping is absent it adds the
+// shortest missing branch as one nested value, so "secrets.provider" works on
+// a file that has no secrets: block yet.
+func setPath(raw []byte, key, value string) ([]byte, error) {
+	edited, err := config.SetValue(raw, key, value)
+	if err == nil {
+		return edited, nil
+	}
+	parts := strings.Split(key, ".")
+	for cut := len(parts) - 1; cut >= 1; cut-- {
+		var nested any = value
+		for i := len(parts) - 1; i >= cut; i-- {
+			nested = map[string]any{parts[i]: nested}
+		}
+		if edited, retry := config.SetValue(raw, strings.Join(parts[:cut], "."), nested); retry == nil {
+			return edited, nil
+		}
+	}
+	return nil, err
+}
+
+// interleaveFlags moves "--file PATH" in front of the positional arguments so
+// the flag may follow them; the flag package stops at the first non-flag.
+func interleaveFlags(args []string) []string {
+	var flags, rest []string
+	for i := 0; i < len(args); i++ {
+		switch {
+		case args[i] == "--file" || args[i] == "-file":
+			flags = append(flags, args[i])
+			if i+1 < len(args) {
+				i++
+				flags = append(flags, args[i])
+			}
+		case strings.HasPrefix(args[i], "--file=") || strings.HasPrefix(args[i], "-file="):
+			flags = append(flags, args[i])
+		default:
+			rest = append(rest, args[i])
+		}
+	}
+	return append(flags, rest...)
+}
