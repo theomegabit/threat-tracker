@@ -566,7 +566,7 @@ helper_death_run() {
   poll 20 test -s "$kc/calls" || { echo "A never reached docker: $(head -c 300 "$kc/a.log")" >&2; kill -9 "$a"; return 1; }
   a_dir=$(echo "$kc"/stage/.run.*)
   [ -d "$a_dir" ] || a_dir=$kc/stage-none
-  pkill -9 -f "perl.*$kc/.unlock.lock"
+  pkill -9 -f "^perl .*$kc/.unlock.lock"
   poll 5 lock_free "$kc/.unlock.lock" || { echo "lock still held after the helper was killed" >&2; kill -9 "$a"; return 1; }
   env "${kc_env[@]}" TT_UNLOCK_TIMEOUT=5 "$script" >"$kc/b.log" 2>&1 &
   b=$!
@@ -630,7 +630,7 @@ interleave_run() {
   : >"$pf.arm"
   kill -9 "$(sed -n 1p "$kc/calls")" # A's docker call fails: A starts its cleanup
   poll 20 test -e "$pf.hit" || { echo "A never reached its first rm: $(head -c 300 "$kc/a.log")" >&2; : >"$pf.go"; kill -9 "$a"; return 1; }
-  pkill -9 -f "perl.*$kc/.unlock.lock"
+  pkill -9 -f "^perl .*$kc/.unlock.lock"
   poll 5 lock_free "$kc/.unlock.lock" || { echo "lock still held after the helper was killed" >&2; : >"$pf.go"; kill -9 "$a"; return 1; }
   env "${kc_env[@]}" TT_UNLOCK_TIMEOUT=5 "$script" >"$kc/b.log" 2>&1 &
   b=$!
@@ -673,7 +673,7 @@ sweep_run() { # sweeper: real | naive
   a=$!
   poll 20 test -s "$kc/calls" || { echo "A never reached docker" >&2; kill -9 "$a"; return 1; }
   a_dir=$(echo "$kc"/stage/.run.*)
-  pkill -9 -f "perl.*$kc/.unlock.lock" # A's main lock is gone; A's directory lock is not
+  pkill -9 -f "^perl .*$kc/.unlock.lock" # A's main lock is gone; A's directory lock is not
   poll 5 lock_free "$kc/.unlock.lock" || { echo "lock still held after the helper was killed" >&2; kill -9 "$a"; return 1; }
   mkdir -p "$kc/stage/.run.young/web" "$kc/stage/.run.old/web" "$kc/outside"
   echo x >"$kc/stage/.run.young/web/f"
@@ -715,7 +715,7 @@ pid_reuse_run() {
     . "$1/scripts/secrets-common.sh"; lock_file=$2 lock_timeout=5 holds_lock=0
     acquire_lock || exit 1
     lock_valid || exit 11
-    pkill -9 -f "perl.*$2"
+    pkill -9 -f "^perl .*$2"
     for _ in $(seq 1 100); do [ "$(probe_flock "$2")" = free ] && break; sleep 0.05; done
     lock_helper_pid=$3
     lock_valid && exit 12
