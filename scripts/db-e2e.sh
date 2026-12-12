@@ -55,6 +55,8 @@ for arg in "$@"; do
 done
 
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+# shellcheck source=redact.sh
+. "$repo_root/scripts/redact.sh"
 
 for tool in docker openssl; do
   if ! command -v "$tool" >/dev/null 2>&1; then
@@ -231,7 +233,7 @@ for _ in $(seq 1 90); do
 done
 if [ "$ready" -ne 1 ]; then
   printf 'db-e2e: Postgres did not accept a tt_migrate login in 90s; logs:\n' >&2
-  docker logs --tail 100 "$container" >&2 || true
+  docker logs --tail 100 "$container" 2>&1 | redact >&2 || true
   exit 1
 fi
 printf 'Postgres is ready on 127.0.0.1:%s (container %s)\n' "$port" "$container"

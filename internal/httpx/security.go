@@ -8,9 +8,13 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"errors"
+	"fmt"
+	"io/fs"
 	"math/big"
 	"net"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/theomegabit/threat-tracker/internal/config"
@@ -43,6 +47,15 @@ func TLSConfig(server config.Server) (*tls.Config, error) {
 	var cert tls.Certificate
 	var err error
 	if server.TLS.Mode == "files" {
+		for _, p := range []string{server.TLS.CertFile, server.TLS.KeyFile} {
+			f, openErr := os.Open(p) // #nosec G304 -- operator-provided TLS file path
+			if errors.Is(openErr, fs.ErrPermission) {
+				return nil, fmt.Errorf("tls files: %w: the service runs as uid %d and cannot read it; the certificate and key must be readable by uid 65532 (for example chown 65532 and chmod 0400 on the key)", openErr, os.Getuid())
+			}
+			if openErr == nil {
+				_ = f.Close()
+			}
+		}
 		cert, err = tls.LoadX509KeyPair(server.TLS.CertFile, server.TLS.KeyFile)
 	} else {
 		cert, err = selfSigned(server.Hostname)

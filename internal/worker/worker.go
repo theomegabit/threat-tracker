@@ -18,6 +18,7 @@ import (
 
 	"github.com/theomegabit/threat-tracker/internal/config"
 	"github.com/theomegabit/threat-tracker/internal/db"
+	"github.com/theomegabit/threat-tracker/internal/secrets"
 )
 
 const (
@@ -30,8 +31,15 @@ const (
 
 // Run serves health locally while retrying database connections and pings
 // until shutdown. Config problems are logged but do not stop the worker.
+//
+// The worker starts "locked" when its secret files are absent: the health
+// endpoint says so and a goroutine waits for `make unlock` to deliver them. It
+// then loads them into memory once and carries on without them.
 func Run(ctx context.Context, logger *slog.Logger) error {
-	loadConfig(logger)
+	cfg := loadConfig(logger)
+	files := secretFiles(cfg)
+	var locked atomic.Bool
+	locked.Store(len(secrets.Missing(files...)) > 0)
 	addr := os.Getenv(healthListenEnv)
 	if addr == "" {
 		addr = defaultListen
@@ -44,6 +52,10 @@ func Run(ctx context.Context, logger *slog.Logger) error {
 	var healthy atomic.Bool
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		if locked.Load() {
+			http.Error(w, "locked", http.StatusServiceUnavailable)
+			return
+		}
 		if !healthy.Load() {
 			http.Error(w, "database unavailable", http.StatusServiceUnavailable)
 			return
@@ -63,7 +75,22 @@ func Run(ctx context.Context, logger *slog.Logger) error {
 	dbDone := make(chan struct{})
 	go func() {
 		defer close(dbDone)
-		pingDatabase(workerCtx, logger, &healthy)
+		wasLocked, err := secrets.WaitUnlocked(workerCtx, logger, "worker", files...)
+		if err != nil {
+			return
+		}
+		if err := db.LoadPassword(); err != nil {
+			logger.Error("worker database password unavailable", "err", err)
+		}
+		var store secrets.Store
+		loaded, failed := store.Load(secrets.References(cfg))
+		for _, ref := range failed {
+			logger.Warn("worker could not read a file secret reference", "ref", ref)
+		}
+		secrets.Consume(files...)
+		locked.Store(false)
+		logger.Info("worker secrets loaded", "file_refs", loaded, "was_locked", wasLocked)
+		pingDatabase(workerCtx, logger, &healthy, unlockAudit(len(files), wasLocked))
 	}()
 
 	var runErr error
@@ -83,25 +110,50 @@ func Run(ctx context.Context, logger *slog.Logger) error {
 	return runErr
 }
 
-func loadConfig(logger *slog.Logger) {
+// secretFiles lists every file the worker needs before it can run: its
+// database password and each file:// reference in the configuration.
+func secretFiles(cfg *config.Config) []string {
+	files := secrets.FilePaths(cfg)
+	if p := db.PasswordFilePath(); p != "" {
+		files = append([]string{p}, files...)
+	}
+	return files
+}
+
+// unlockAudit returns the insert that records the unlock event in
+// tt.audit_log. It names how many secret files were loaded, never their
+// content. tt_worker may INSERT but not SELECT, so no RETURNING is used.
+func unlockAudit(files int, wasLocked bool) func(context.Context, *pgxpool.Pool) error {
+	detail := fmt.Sprintf(`{"service":"worker","secret_files":%d,"was_locked":%t}`, files, wasLocked)
+	return func(ctx context.Context, pool *pgxpool.Pool) error {
+		_, err := pool.Exec(ctx,
+			"INSERT INTO tt.audit_log(action, target, detail_json) VALUES ('unlock', 'worker', $1::jsonb)", detail)
+		return err
+	}
+}
+
+func loadConfig(logger *slog.Logger) *config.Config {
 	path := os.Getenv(configEnv)
 	if path == "" {
 		path = defaultConfig
 	}
 	raw, err := os.ReadFile(path) // #nosec G304 G703 -- operator-provided config path
 	if err != nil {
-		logger.Error("worker config unavailable", "path", path, "err", err)
-		return
+		logger.Error("worker config unavailable", "path", path, "err", config.ExplainReadError(path, err))
+		return nil
 	}
-	_, issues := config.CheckRaw(raw)
+	cfg, issues := config.CheckRaw(raw)
 	if config.HasErrors(issues) {
 		logger.Error("worker config invalid", "path", path, "issues", len(issues))
-		return
+		return nil
 	}
 	logger.Info("worker config valid", "path", path)
+	return cfg
 }
 
-func pingDatabase(ctx context.Context, logger *slog.Logger, healthy *atomic.Bool) {
+// pingDatabase keeps the pool alive and health current. onConnected runs after
+// the first successful ping until it succeeds once; it records the unlock event.
+func pingDatabase(ctx context.Context, logger *slog.Logger, healthy *atomic.Bool, onConnected func(context.Context, *pgxpool.Pool) error) {
 	delay := time.Second
 	var pool *pgxpool.Pool
 	lastSetupError := ""
@@ -152,6 +204,13 @@ func pingDatabase(ctx context.Context, logger *slog.Logger, healthy *atomic.Bool
 			everConnected = true
 			lastPingError = ""
 			healthy.Store(true)
+			if onConnected != nil {
+				if err := onConnected(ctx, pool); err != nil {
+					logger.Warn("worker unlock audit not recorded; will retry", "err", err)
+				} else {
+					onConnected = nil
+				}
+			}
 			delay = pingEvery
 		} else {
 			if connected {

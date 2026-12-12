@@ -62,10 +62,10 @@ func probeHealth(url string, stderr io.Writer) int {
 	}
 	// Draining and closing the body are best effort: only the status is judged.
 	defer func() { _ = resp.Body.Close() }()
-	_, _ = io.Copy(io.Discard, resp.Body)
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 256))
 
 	if resp.StatusCode != http.StatusOK {
-		writef(stderr, "healthcheck: %s returned %s\n", url, resp.Status)
+		writef(stderr, "healthcheck: %s returned %s: %s\n", url, resp.Status, strings.TrimSpace(string(body)))
 		return 1
 	}
 	return 0

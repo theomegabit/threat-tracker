@@ -4,6 +4,8 @@
 # Compatible with macOS bash 3.2 and stock macOS tools, Docker, Node and npm.
 set -uo pipefail
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+# shellcheck source=redact.sh
+. "$repo_root/scripts/redact.sh"
 project="tt-auth-$(date +%s)-$$"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/tt-auth-e2e.XXXXXX") || exit 1
 export BUILDX_CONFIG="$scratch/buildx"
@@ -59,12 +61,14 @@ auth:
     max_attempts: 2
     base_delay: 1s
 YAML
-export TT_CONFIG_DIR="$scratch/config" TT_SECRETS_DIR="$scratch/secrets" TT_CERTS_DIR="$scratch/certs"
+export TT_CONFIG_DIR="$scratch/config" TT_CERTS_DIR="$scratch/certs"
+export TT_SECRETS_STORE="$scratch/secrets" TT_SECRETS_STAGE="$scratch/run-secrets"
+export COMPOSE_PROJECT_NAME="$project" COMPOSE_FILE="$repo_root/compose.yaml:$scratch/compose.auth.yaml"
 export TT_CONFIG="$scratch/config/threattracker.yaml" TT_BIND_ADDR=127.0.0.1 TT_PORT
 export TT_AUTH_URL="https://localhost:$TT_PORT"
 if make -s -C "$repo_root" breached-verify >"$scratch/breached.log" 2>&1; then pass 'offline pinned SecLists bundle and invariants'; else fail 'offline pinned SecLists bundle and invariants'; exit 1; fi
-if "$repo_root/scripts/dev-secrets.sh" >"$scratch/secrets.log" 2>&1; then pass 'generate isolated startup secrets'; else fail 'generate isolated startup secrets'; exit 1; fi
-if "${compose[@]}" up -d --build --wait >"$scratch/start.log" 2>&1; then pass 'build and start healthy isolated HTTPS stack'; else fail 'build and start healthy isolated HTTPS stack'; exit 1; fi
+if env TT_SECRETS_PROVIDER=file "$repo_root/scripts/init.sh" >"$scratch/secrets.log" 2>&1; then pass 'generate isolated startup secrets'; else fail 'generate isolated startup secrets'; exit 1; fi
+if "${compose[@]}" build >"$scratch/start.log" 2>&1 && "$repo_root/scripts/unlock.sh" >>"$scratch/start.log" 2>&1; then pass 'build and start healthy isolated HTTPS stack'; else fail 'build and start healthy isolated HTTPS stack'; tail -n 40 "$scratch/start.log" | redact; exit 1; fi
 TT_AUTH_POSTGRES=$("${compose[@]}" ps -q postgres)
 export TT_AUTH_POSTGRES
 TT_AUTH_NETWORK="${project}_frontend"
@@ -75,7 +79,7 @@ export TT_AUTH_COMPOSE_OVERRIDE TT_AUTH_PROJECT
 # Read the one intended log line privately. Never echo the value or raw logs.
 TT_SETUP_TOKEN=
 for _ in $(seq 1 30); do
-  TT_SETUP_TOKEN=$("${compose[@]}" logs --no-color web 2>/dev/null | sed -n 's/.*"msg":"first-run setup token".*"token":"\([^"]*\)".*/\1/p')
+  TT_SETUP_TOKEN=$("${compose[@]}" logs --no-color web 2>/dev/null | sed -n 's/.*"msg":"first-run setup token".*"setup_token":"\([^"]*\)".*/\1/p')
   [ -n "$TT_SETUP_TOKEN" ] && break
   sleep 1
 done
@@ -96,9 +100,10 @@ then pass 'abandon passkey-only setup and discard enrolment cookie'; else fail '
 old_token=$TT_SETUP_TOKEN
 sed 's/default_mode: passkey-only/default_mode: password+passkey/' "$TT_CONFIG" >"$scratch/next.yaml"
 cat "$scratch/next.yaml" >"$TT_CONFIG"
-if ! "${compose[@]}" restart web >"$scratch/restart.log" 2>&1; then fail 'restart abandoned setup'; exit 1; fi
+# A restarted web is locked (its secrets lived in a RAM volume), so unlock it.
+if ! { "${compose[@]}" restart web && "$repo_root/scripts/unlock.sh"; } >"$scratch/restart.log" 2>&1; then fail 'restart abandoned setup'; exit 1; fi
 for _ in $(seq 1 30); do
-  TT_SETUP_TOKEN=$("${compose[@]}" logs --no-color web 2>/dev/null | sed -n 's/.*"msg":"first-run setup token".*"token":"\([^"]*\)".*/\1/p' | tail -n 1)
+  TT_SETUP_TOKEN=$("${compose[@]}" logs --no-color web 2>/dev/null | sed -n 's/.*"msg":"first-run setup token".*"setup_token":"\([^"]*\)".*/\1/p' | tail -n 1)
   if [ -n "$TT_SETUP_TOKEN" ] && [ "$TT_SETUP_TOKEN" != "$old_token" ]; then break; fi
   sleep 1
 done
