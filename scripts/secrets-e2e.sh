@@ -765,7 +765,7 @@ check 'a planted setup_token line (and a password=) is masked in the failure out
 check '... while the rest of the line is kept' bash -c "grep -q 'first-run setup token' '$scratch/fake-web.shown' && grep -q 'plain line stays' '$scratch/fake-web.shown'"
 old_redact() { sed -E 's/[0-9a-fA-F]{32,}/[REDACTED]/g'; }
 old_redact <"$scratch/fake-web.log" >"$scratch/fake-web.old"
-old_shows_token() { grep -qF "$fake_token" "$scratch/fake-web.old"; }
+old_shows_token() { grep -qF -e "$fake_token" "$scratch/fake-web.old"; }
 check 'negative: the old hex-only redactor really did print that setup token' old_shows_token
 # Every script that prints container logs must do it through redact.
 # unredacted_log_lines: from "file:line:text" lines on stdin, those that print container logs without redact.
