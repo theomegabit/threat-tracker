@@ -102,6 +102,11 @@ func Run(args []string, version string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
+	// Commands that exist only in an e2e build (the egress suite's probe).
+	if code, ok := runE2ECommand(args, stdout, stderr); ok {
+		return code
+	}
+
 	// A top-level help request succeeds; no arguments at all does not.
 	if args[0] == "help" || isHelp(args[0]) {
 		writeString(stdout, usage)

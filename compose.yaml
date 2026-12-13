@@ -155,52 +155,35 @@ services:
       start_period: 10s
 
   egress-proxy:
-    build: ./deploy/smokescreen
+    build:
+      context: .
+      dockerfile: deploy/smokescreen/Dockerfile
     image: threattracker-smokescreen:local
+    # Smokescreen wrapped by ttproxy (deploy/smokescreen/ttproxy). The deny list
+    # (private, loopback, link-local, CGNAT, multicast, ULA, Docker ranges) is
+    # compiled into it on purpose (design §4.6): nothing here or in the config
+    # file can weaken it. The config file is mounted read-only and re-read every
+    # second, for the allowlist and the one private-endpoint exception only.
+    # It listens only on its address on the egress network (the alias below
+    # exists on that network alone) and drops connections whose source is not
+    # on that network. On runtimes that route between bridge networks (OrbStack,
+    # Docker Desktop) web can reach that address, and the source filter is what
+    # refuses it; see README, Egress.
     command:
-      - "--listen-ip"
-      - "0.0.0.0"
-      - "--listen-port"
+      - "--listen-alias"
+      - "egress-listen"
+      - "--port"
       - "4750"
-      # Hard-coded on purpose (design §4.6): proxy config must not weaken SSRF protection;
-      # OrbStack maps host.docker.internal to 0.250.250.254, which Smokescreen treats as global.
-      - "--deny-range"
-      - "0.0.0.0/8"
-      - "--deny-range"
-      - "100.64.0.0/10"
-      - "--deny-range"
-      - "169.254.0.0/16"
-      - "--deny-range"
-      - "224.0.0.0/4"
-      - "--deny-range"
-      - "fc00::/7"
-      - "--deny-range"
-      - "fe80::/10"
-      - "--deny-range"
-      - "10.0.0.0/8"
-      - "--deny-range"
-      - "172.16.0.0/12"
-      - "--deny-range"
-      - "192.168.0.0/16"
-      - "--deny-range"
-      - "192.0.0.0/24"
-      - "--deny-range"
-      - "192.0.2.0/24"
-      - "--deny-range"
-      - "198.18.0.0/15"
-      - "--deny-range"
-      - "198.51.100.0/24"
-      - "--deny-range"
-      - "203.0.113.0/24"
-      - "--deny-range"
-      - "240.0.0.0/4"
-      - "--deny-range"
-      - "2001:db8::/32"
-      - "--deny-range"
-      - "100::/64"
+      - "--config"
+      - "/config/threattracker.yaml"
+    volumes:
+      - "${TT_CONFIG_DIR:-./config}:/config:ro"
     user: "65532:65532"
     restart: unless-stopped
-    networks: [egress, internet]
+    networks:
+      egress:
+        aliases: [egress-listen]
+      internet: {}
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=16m
@@ -210,7 +193,7 @@ services:
     mem_limit: 256m
     cpus: 0.5
     healthcheck:
-      test: ["CMD", "/tcpcheck"]
+      test: ["CMD", "/tcpcheck", "egress-listen:4750"]
       interval: 10s
       timeout: 3s
       retries: 6
