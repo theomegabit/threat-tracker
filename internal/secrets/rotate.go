@@ -68,8 +68,11 @@ func settle(keys *Keys, pub *Key, configPath string) error {
 	if !ok && err == nil {
 		return nil
 	}
+	if errors.Is(err, errStoreAccess) {
+		return err
+	}
 	if err != nil {
-		return fmt.Errorf("%s in %s was left by an interrupted rotation but cannot be used (%w); it was kept. Inspect it (a regular file, mode 0600, holding one base64 key), fix it, and run this again; delete it only after confirming the current key matches secrets.sealing_public_key", KeyFile+nextSuffix, keys.dir, err)
+		return fmt.Errorf("%s in %s was left by an interrupted rotation but cannot be used (%w); it was kept. Inspect it (holding one base64 key), fix it, and run this again; delete it only after confirming the current key matches secrets.sealing_public_key", KeyFile+nextSuffix, keys.Where(), err)
 	}
 	defer Wipe(staged)
 	if sp, perr := PublicFrom(staged); perr == nil && pub != nil && SamePublic(sp, pub) {
@@ -92,7 +95,7 @@ func settle(keys *Keys, pub *Key, configPath string) error {
 			return keys.removeStaged()
 		}
 	}
-	return fmt.Errorf("%s in %s is not the config's secrets.sealing_public_key key, and the current key could not be shown to be; both were kept. Restore the key that matches the config before anything else", KeyFile+nextSuffix, keys.dir)
+	return fmt.Errorf("%s in %s is not the config's secrets.sealing_public_key key, and the current key could not be shown to be; both were kept. Restore the key that matches the config before anything else", KeyFile+nextSuffix, keys.Where())
 }
 
 // syncConfig makes the config on disk durable before a key is promoted or
@@ -102,6 +105,18 @@ func syncConfig(configPath string) error {
 		return fmt.Errorf("the configuration could not be confirmed on disk (%w); %s and the current key were both kept. Fix the disk problem, then run `make init` again", err, KeyFile+nextSuffix)
 	}
 	return nil
+}
+
+// SettleRotation finishes or abandons an interrupted rotation (see settle) and
+// does nothing else: it never creates a key. `make init` runs it before it
+// compares imported files with the Keychain, so a retained old key file cannot
+// block the recovery. The caller must hold Lock.
+func SettleRotation(keys *Keys, configPath string) error {
+	_, cfg, err := loadConfig(configPath)
+	if err != nil {
+		return err
+	}
+	return settle(keys, configPublicKey(cfg), configPath)
 }
 
 // EnsureKey creates the worker's keypair when there is none, and records the
@@ -152,7 +167,7 @@ func EnsureKey(keys *Keys, configPath string) (created bool, warning, err error)
 		// A config that may already name this key keeps it: with the key gone
 		// the config would name a key nobody holds.
 		if !config.NotDurable(err) {
-			_ = os.Remove(keys.path())
+			keys.removeCurrent()
 		}
 		return false, nil, err
 	}

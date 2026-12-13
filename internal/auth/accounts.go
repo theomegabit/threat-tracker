@@ -32,6 +32,8 @@ func (s *Service) routes() {
 	s.route("PUT /api/password", "full", (*request).changePassword)
 	s.route("PUT /api/mode", "full", (*request).changeMode)
 	s.route("POST /api/secrets/seal", "full", (*request).sealSecret)
+	s.route("GET /api/secrets/keychain", "full", (*request).keychainInstructions)
+	s.route("POST /api/secrets/keychain", "full", (*request).keychainReference)
 }
 func (q *request) setupAccount() {
 	var input struct {

@@ -103,9 +103,10 @@ func Run(ctx context.Context, logger *slog.Logger) error {
 		}
 		loaded := vault.load(current)
 		secrets.Consume(files...)
+		secrets.Consume(secretFiles(current)...)
 		locked.Store(false)
 		// A change that landed while locked was ignored; apply the latest.
-		if latest, _ := watcher.Current(); latest != nil && latest != current {
+		if latest, _ := watcher.Current(); latest != nil && (latest != current || vault.hasNewKeychain(latest)) {
 			vault.configChanged(workerCtx, latest)
 		}
 		logger.Info("worker secrets loaded", "file_refs", loaded, "was_locked", wasLocked)
@@ -165,6 +166,10 @@ type sealedVault struct {
 	store     secrets.Store
 	priv      *secrets.Key
 	relocking bool
+	// keychain is every keychain:// reference a load has already tried. The
+	// worker cannot reach the Keychain, so a reference outside this set is a new
+	// one that only `make unlock` can bring in.
+	keychain map[config.SecretRef]bool
 }
 
 // load reads the sealing key and the file:// values and opens every sealed
@@ -172,7 +177,7 @@ type sealedVault struct {
 func (v *sealedVault) load(cfg *config.Config) int {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	loaded, failed := v.store.Load(secrets.References(cfg))
+	loaded, failed := v.loadRefs(cfg)
 	for _, ref := range failed {
 		v.logger.Warn("worker could not read a file secret reference", "ref", ref)
 	}
@@ -180,6 +185,51 @@ func (v *sealedVault) load(cfg *config.Config) int {
 	v.priv = loadSealingKey(v.logger)
 	v.resolveLocked(cfg)
 	return loaded
+}
+
+// loadRefs reads the file:// and keychain:// values unlock delivered, and notes
+// which keychain:// references it has now tried. The caller holds v.mu.
+func (v *sealedVault) loadRefs(cfg *config.Config) (loaded int, failed []config.SecretRef) {
+	loaded, failed = v.store.Load(secrets.References(cfg))
+	unreadable := map[config.SecretRef]bool{}
+	for _, ref := range failed {
+		unreadable[ref] = true
+	}
+	v.keychain = map[config.SecretRef]bool{}
+	for _, use := range keychainUses(cfg) {
+		v.keychain[use.Ref] = !unreadable[use.Ref]
+	}
+	return loaded, failed
+}
+
+// keychainUses lists the usable keychain:// references in cfg.
+func keychainUses(cfg *config.Config) []config.RefUse {
+	var out []config.RefUse
+	for _, use := range config.Refs(cfg) {
+		if _, ok, err := secrets.KeychainPath(use.Ref); ok && err == nil {
+			out = append(out, use)
+		}
+	}
+	return out
+}
+
+// hasNewKeychain reports whether cfg names a keychain:// reference not yet loaded.
+func (v *sealedVault) hasNewKeychain(cfg *config.Config) bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return len(v.newKeychainPaths(cfg)) > 0
+}
+
+// newKeychainPaths returns the config paths of keychain:// references this
+// worker has not loaded yet.
+func (v *sealedVault) newKeychainPaths(cfg *config.Config) []string {
+	var out []string
+	for _, use := range keychainUses(cfg) {
+		if !v.keychain[use.Ref] {
+			out = append(out, use.Path)
+		}
+	}
+	return out
 }
 
 // configChanged re-resolves the sealed values after the config changed. When the
@@ -203,6 +253,17 @@ func (v *sealedVault) configChanged(ctx context.Context, cfg *config.Config) {
 			}
 		}
 	}
+	if added := v.newKeychainPaths(cfg); len(added) > 0 {
+		// The worker cannot read the Keychain: it is on the host. unlock hands
+		// files only to a locked service, so go back to locked (keeping the
+		// values already held) and say once what to run.
+		v.relocking = true
+		v.files = secretFiles(cfg)
+		v.locked.Store(true)
+		v.logger.Warn("worker is locked: the config has new keychain references the worker cannot read; run `make unlock` on the host", "paths", added)
+		go v.reload(ctx)
+		return
+	}
 	v.resolveLocked(cfg)
 }
 
@@ -215,7 +276,10 @@ func (v *sealedVault) configChanged(ctx context.Context, cfg *config.Config) {
 // locked, drops what was delivered, and waits for the next unlock.
 func (v *sealedVault) reload(ctx context.Context) {
 	for {
-		if _, err := secrets.WaitUnlocked(ctx, v.logger, "worker", v.files...); err != nil {
+		v.mu.Lock()
+		files := v.files
+		v.mu.Unlock()
+		if _, err := secrets.WaitUnlocked(ctx, v.logger, "worker", files...); err != nil {
 			return
 		}
 		v.mu.Lock()
@@ -228,9 +292,24 @@ func (v *sealedVault) reload(ctx context.Context) {
 			v.logger.Error("worker stays locked: the delivered sealing key does not match secrets.sealing_public_key in the current config; run `make unlock` again")
 			continue
 		}
+		// The config may have changed again while this waited: every file it
+		// names must have been delivered, or the next unlock has to bring them.
+		if want := secretFiles(cfg); len(secrets.Missing(want...)) > 0 {
+			secrets.Wipe(priv)
+			secrets.Consume(want...)
+			v.files = want
+			v.mu.Unlock()
+			v.logger.Error("worker stays locked: the delivered files do not cover every secret reference in the current config; run `make unlock` again")
+			continue
+		}
 		secrets.Wipe(v.priv)
 		v.priv = priv
+		_, failed := v.loadRefs(cfg)
+		for _, ref := range failed {
+			v.logger.Warn("worker could not read a file secret reference", "ref", ref)
+		}
 		v.resolveLocked(cfg)
+		secrets.Consume(secretFiles(cfg)...)
 		secrets.Consume(v.files...)
 		v.relocking = false
 		v.locked.Store(false)

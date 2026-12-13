@@ -23,6 +23,12 @@
 # Whatever ends the script after web was (or is about to be) stopped, including
 # Ctrl-C, the trap checks that web is running and starts it again if it is not.
 #
+# With the macOS Keychain provider the sealing key lives in the Keychain, which
+# only this host can reach, so step 3 runs here and talks to `security` (see
+# internal/secrets/keychain.go): stage the new key as a second item, commit the
+# config, then copy the staged item over the current one and delete it. Step 5
+# (unlock) reads the new key from the Keychain on this host and delivers it.
+#
 # Honours COMPOSE_PROJECT_NAME and COMPOSE_FILE like docker compose does.
 
 set -euo pipefail
@@ -35,7 +41,9 @@ lock_file=$(dirname -- "$stage_dir")/.unlock.lock
 lock_timeout=${TT_UNLOCK_TIMEOUT:-180}
 
 tt() {
-  if [ -x "$repo_root/bin/threattracker" ]; then
+  if [ -n "$tt_cli_override" ]; then # scripts/keychain-e2e.sh only (needs TT_E2E_HARNESS=1): its e2e-tagged build
+    "$tt_cli_override" "$@"
+  elif [ -x "$repo_root/bin/threattracker" ]; then
     "$repo_root/bin/threattracker" "$@"
   else
     (cd "$repo_root" && go run ./cmd/threattracker "$@")

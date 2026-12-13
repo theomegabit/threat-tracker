@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/theomegabit/threat-tracker/internal/config"
 )
 
 // StoreEnv names the directory the file provider keeps its secrets in.
@@ -18,111 +20,165 @@ const DefaultStore = "secrets"
 // made current.
 const nextSuffix = ".next"
 
+// errStoreAccess marks a failure to reach the key store at all (a locked or
+// missing Keychain, say), as opposed to a key that is there but unusable.
+var errStoreAccess = errors.New("the key store could not be read")
+
+// durabilityError reports that a key was written but the write is not known to
+// be durable yet (a directory sync failed). The key exists, so the operation
+// that made it still owns it.
+type durabilityError struct{ err error }
+
+func (e durabilityError) Error() string { return e.err.Error() }
+func (e durabilityError) Unwrap() error { return e.err }
+
+// keyBackend is where one provider keeps the worker's private key: a file in the
+// secrets directory, or an item in the macOS Keychain. name is KeyFile or
+// KeyFile+nextSuffix. Every method that stores a key makes it durable before it
+// returns, so the config is only ever committed after the key that opens it is.
+type keyBackend interface {
+	// where names the store for messages.
+	where() string
+	// read returns the stored key's text. It reports os.ErrNotExist when there is none.
+	read(name string) (string, error)
+	// exists reports whether name is stored; an error means "could not tell".
+	exists(name string) (bool, error)
+	// create stores priv under name and never replaces an existing one: it reports
+	// os.ErrExist when name is already there.
+	create(name string, priv *Key) error
+	// remove deletes name; deleting what is not there is not an error.
+	remove(name string) error
+	// promote makes the staged key the current one. err is set only when nothing
+	// changed. warning is set when the switch went through but is not known to be
+	// durable, or the staged copy could not be removed afterwards.
+	promote() (warning, err error)
+}
+
 // Keys is the one place the worker's private key is stored and loaded. Each
-// provider keeps it in its own backend (design §4.7); only the file backend
-// exists so far, and it serves both the `file` and the `sealed` choice. The
-// others say which card brings them.
+// provider keeps it in its own backend (design §4.7): the file backend serves
+// both the `file` and the `sealed` choice, the Keychain backend serves
+// `keychain`. 1Password says which card brings it.
+//
+// Where each step runs: the Keychain backend calls the `security` tool, so every
+// operation here runs on the host (`make init`, `make rotate-key`), never in a
+// container. Containers get the key only from `make unlock`.
 type Keys struct {
 	provider string
-	dir      string
-	// staged is true once this Keys created the staged key file, so only the
+	b        keyBackend
+	// staged is true once this Keys created the staged key, so only the
 	// operation that made a staged key can remove it again on a failure.
 	staged bool
 }
 
-// KeysFor returns the key store for a secrets.provider value. dir is the file
-// store directory ("" means $TT_SECRETS_STORE, then ./secrets).
-func KeysFor(provider, dir string) (*Keys, error) {
-	switch provider {
+// KeysFor returns the key store for a secrets configuration. dir is the file
+// store directory ("" means $TT_SECRETS_STORE, then ./secrets); the Keychain
+// backend ignores it.
+func KeysFor(s config.Secrets, dir string) (*Keys, error) {
+	switch s.Provider {
 	case "file", "sealed":
+		if dir == "" {
+			dir = os.Getenv(StoreEnv)
+		}
+		if dir == "" {
+			dir = DefaultStore
+		}
+		return &Keys{provider: s.Provider, b: fileBackend{dir: dir}}, nil
+	case "keychain":
+		b, err := newKeychainBackend(s.Keychain.ServicePrefix)
+		if err != nil {
+			return nil, err
+		}
+		return &Keys{provider: s.Provider, b: b}, nil
 	case "onepassword":
 		return nil, errors.New("storing the sealing key in 1Password is not implemented yet (card 3/6)")
-	case "keychain":
-		return nil, errors.New("storing the sealing key in the macOS Keychain is not implemented yet (card 4/6)")
 	case "aws-sm":
-		return nil, errors.New("storing the sealing key in AWS Secrets Manager is not implemented yet (card 5/6)")
+		return nil, errors.New("AWS Secrets Manager is not supported; use keychain, onepassword, sealed or file")
 	default:
-		return nil, fmt.Errorf("unknown secrets.provider %q", provider)
+		return nil, fmt.Errorf("unknown secrets.provider %q", s.Provider)
 	}
-	if dir == "" {
-		dir = os.Getenv(StoreEnv)
-	}
-	if dir == "" {
-		dir = DefaultStore
-	}
-	return &Keys{provider: provider, dir: dir}, nil
 }
 
-func (k *Keys) path() string { return filepath.Join(k.dir, KeyFile) }
+// Where names the place the key is kept, for messages.
+func (k *Keys) Where() string { return k.b.where() }
 
 // Load returns the current private key.
-func (k *Keys) Load() (*Key, error) { return loadKeyFile(k.path()) }
+func (k *Keys) Load() (*Key, error) { return k.load(KeyFile) }
+
+func (k *Keys) load(name string) (*Key, error) {
+	content, err := k.b.read(name)
+	if err != nil {
+		return nil, err
+	}
+	key, err := ParsePrivateKey(content)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", name, err)
+	}
+	return key, nil
+}
 
 // Exists reports whether a current private key is stored.
 func (k *Keys) Exists() bool {
-	_, err := os.Lstat(k.path())
-	return err == nil
+	ok, _ := k.b.exists(KeyFile)
+	return ok
 }
 
-// Create stores priv as the current key. It never replaces an existing key. The
-// key and its directory entry are on disk before it returns.
-func (k *Keys) Create(priv *Key) error {
-	if err := os.MkdirAll(k.dir, 0o700); err != nil {
-		return fmt.Errorf("create %s: %w", k.dir, pathErr(err))
-	}
-	if err := writeKeyFile(k.path(), priv); err != nil {
-		return err
-	}
-	return syncDir(k.dir)
-}
+// Create stores priv as the current key. It never replaces an existing key.
+func (k *Keys) Create(priv *Key) error { return k.b.create(KeyFile, priv) }
 
 // Stage stores priv beside the current key, as the key a rotation is about to
 // switch to. It refuses to touch a staged key that is already there: whoever
 // left it (an interrupted rotation, another process) may be the only holder of
-// the key the config now names. The key and its directory entry are on disk
-// before it returns, so the config is only ever committed after the key that
-// opens it is durable.
+// the key the config now names. The key is durable before it returns, so the
+// config is only ever committed after the key that opens it is.
 func (k *Keys) Stage(priv *Key) error {
-	if err := writeKeyFile(k.path()+nextSuffix, priv); err != nil {
+	if err := k.b.create(KeyFile+nextSuffix, priv); err != nil {
+		var d durabilityError
+		if errors.As(err, &d) {
+			k.staged = true // written, only its durability is unknown
+		}
 		if errors.Is(err, os.ErrExist) {
-			return fmt.Errorf("%s already exists in %s (an interrupted rotation, or another one running); run `make init` to settle it, and do not delete it by hand", KeyFile+nextSuffix, k.dir)
+			return fmt.Errorf("%s already exists in %s (an interrupted rotation, or another one running); run `make init` to settle it, and do not delete it by hand", KeyFile+nextSuffix, k.b.where())
 		}
 		return err
 	}
 	k.staged = true
-	return syncDir(k.dir)
+	return nil
 }
 
-// Staged returns the staged key, if any.
+// Staged returns the staged key, if any. ok is false with a nil error only when
+// there is definitely none.
 func (k *Keys) Staged() (key *Key, ok bool, err error) {
-	if _, statErr := os.Lstat(k.path() + nextSuffix); errors.Is(statErr, os.ErrNotExist) {
+	present, err := k.b.exists(KeyFile + nextSuffix)
+	if err != nil {
+		return nil, false, err
+	}
+	if !present {
 		return nil, false, nil
 	}
-	key, err = loadKeyFile(k.path() + nextSuffix)
+	key, err = k.load(KeyFile + nextSuffix)
 	return key, err == nil, err
 }
 
-// Promote makes the staged key the current one: one atomic rename, then the
-// directory is synced so the switch survives a crash. err is set only when the
-// rename failed (nothing changed). warning is set when the rename went through
-// but the directory could not be synced: the key is current, but the switch is
-// not known to be durable yet.
+// Promote makes the staged key the current one. err is set only when the switch
+// failed (nothing changed). warning is set when it went through but is not
+// known to be durable yet.
 func (k *Keys) Promote() (warning, err error) {
 	if err := injectedPromoteFailure(); err != nil {
 		return nil, fmt.Errorf("promote %s: %w", KeyFile+nextSuffix, err)
 	}
-	if err := os.Rename(k.path()+nextSuffix, k.path()); err != nil {
-		return nil, fmt.Errorf("promote %s: %w", KeyFile+nextSuffix, pathErr(err))
+	warning, err = k.b.promote()
+	if err != nil {
+		return nil, err
 	}
 	k.staged = false
-	return syncDir(k.dir), nil
+	return warning, nil
 }
 
 // Unstage removes the staged key this Keys created, after a failed rotation. It
 // never removes one it did not create.
 func (k *Keys) Unstage() {
 	if k.staged {
-		_ = os.Remove(k.path() + nextSuffix)
+		_ = k.b.remove(KeyFile + nextSuffix)
 		k.staged = false
 	}
 }
@@ -131,10 +187,62 @@ func (k *Keys) Unstage() {
 // config's key while the current key is. A failure is returned: unlock refuses
 // while a staged key exists, so it must not pass silently.
 func (k *Keys) removeStaged() error {
-	if err := os.Remove(k.path() + nextSuffix); err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("remove the unused %s: %w", KeyFile+nextSuffix, pathErr(err))
+	if err := k.b.remove(KeyFile + nextSuffix); err != nil {
+		return fmt.Errorf("remove the unused %s: %w", KeyFile+nextSuffix, err)
 	}
-	return syncDir(k.dir)
+	return nil
+}
+
+// removeCurrent deletes the current key, to undo a Create whose config save
+// failed.
+func (k *Keys) removeCurrent() { _ = k.b.remove(KeyFile) }
+
+// fileBackend keeps keys as files in a directory (mode 0600, directory 0700).
+type fileBackend struct{ dir string }
+
+func (f fileBackend) where() string           { return f.dir }
+func (f fileBackend) path(name string) string { return filepath.Join(f.dir, name) }
+
+func (f fileBackend) read(name string) (string, error) { return Read(f.path(name)) }
+
+func (f fileBackend) exists(name string) (bool, error) {
+	_, err := os.Lstat(f.path(name))
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func (f fileBackend) create(name string, priv *Key) error {
+	if err := os.MkdirAll(f.dir, 0o700); err != nil {
+		return fmt.Errorf("create %s: %w", f.dir, pathErr(err))
+	}
+	if err := writeKeyFile(f.path(name), priv); err != nil {
+		return err
+	}
+	if err := syncDir(f.dir); err != nil {
+		return durabilityError{err}
+	}
+	return nil
+}
+
+func (f fileBackend) remove(name string) error {
+	if err := os.Remove(f.path(name)); err != nil && !os.IsNotExist(err) {
+		return pathErr(err)
+	}
+	return syncDir(f.dir)
+}
+
+// promote makes the staged key the current one: one atomic rename, then the
+// directory is synced so the switch survives a crash. err is set only when the
+// rename failed (nothing changed). warning is set when the rename went through
+// but the directory could not be synced: the key is current, but the switch is
+// not known to be durable yet.
+func (f fileBackend) promote() (warning, err error) {
+	if err := os.Rename(f.path(KeyFile+nextSuffix), f.path(KeyFile)); err != nil {
+		return nil, fmt.Errorf("promote %s: %w", KeyFile+nextSuffix, pathErr(err))
+	}
+	return syncDir(f.dir), nil
 }
 
 // syncDir makes a create or rename in dir durable.
@@ -152,18 +260,6 @@ func syncDir(dir string) error {
 		return fmt.Errorf("sync %s: %w", dir, pathErr(err))
 	}
 	return nil
-}
-
-func loadKeyFile(p string) (*Key, error) {
-	content, err := Read(p)
-	if err != nil {
-		return nil, err
-	}
-	key, err := ParsePrivateKey(content)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", p, err)
-	}
-	return key, nil
 }
 
 // writeKeyFile creates p with mode 0600 and never follows or overwrites
