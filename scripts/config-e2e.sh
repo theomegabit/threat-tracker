@@ -222,6 +222,42 @@ timeout 120 go run ./cmd/threattracker config validate --file "$ROOT/config/thre
 timeout 120 go run ./cmd/gen-config-schema | diff - "$ROOT/config/threattracker.schema.json" || case_ok=false
 report 'example config validates and generated schema matches committed schema' "$case_ok"
 
+# AWS Secrets Manager was removed: a provider, a reference or an old aws_sm block
+# that names it fails validation with one clear message (not a crash), and the
+# keychain provider's reference rules hold. Each case has a twin that must pass,
+# so the failures above are the message and not a broken validator.
+aws_message='AWS Secrets Manager is not supported'
+validate_cfg() { # name content...: writes $TMP/NAME.yaml, validates it; sets $validate_out and $validate_rc
+	local name=$1
+	shift
+	printf '%s\n' "$@" >"$TMP/$name.yaml"
+	validate_rc=0
+	validate_out=$(timeout 120 go run ./cmd/threattracker config validate --file "$TMP/$name.yaml" 2>&1) || validate_rc=$?
+}
+case_ok=true
+validate_cfg aws-provider 'version: 1' 'secrets:' '  provider: aws-sm'
+[[ "$validate_rc" -eq 1 && "$validate_out" == *"$aws_message"* ]] || case_ok=false
+validate_cfg aws-block 'version: 1' 'secrets:' '  provider: keychain' '  aws_sm:' '    region: us-east-1'
+[[ "$validate_rc" -eq 1 && "$validate_out" == *"secrets.aws_sm"*"$aws_message"* ]] || case_ok=false
+validate_cfg aws-ref 'version: 1' 'integrations:' '  x:' '    bearer_token: aws-sm://threattracker/x#key'
+[[ "$validate_rc" -eq 1 && "$validate_out" == *"$aws_message"* ]] || case_ok=false
+validate_cfg aws-twin 'version: 1' 'secrets:' '  provider: keychain' 'integrations:' '  x:' '    bearer_token: keychain://threattracker/x-token'
+[[ "$validate_rc" -eq 0 && "$validate_out" != *"$aws_message"* ]] || case_ok=false
+report 'AWS Secrets Manager (provider, aws-sm:// reference, old aws_sm block) is refused with a clear message; keychain is accepted' "$case_ok"
+
+case_ok=true
+validate_cfg kc-other-service 'version: 1' 'integrations:' '  x:' '    bearer_token: keychain://elsewhere/x-token'
+[[ "$validate_rc" -eq 1 && "$validate_out" == *'must use the configured service'* ]] || case_ok=false
+validate_cfg kc-startup-secret 'version: 1' 'integrations:' '  x:' '    bearer_token: keychain://threattracker/db_postgres_password'
+[[ "$validate_rc" -eq 1 && "$validate_out" == *'belongs to another service'* ]] || case_ok=false
+validate_cfg kc-file-name 'version: 1' 'integrations:' '  x:' '    bearer_token: file:///run/secrets/keychain.x-token'
+[[ "$validate_rc" -eq 1 && "$validate_out" == *'reserved for macOS Keychain'* ]] || case_ok=false
+validate_cfg kc-prefix 'version: 1' 'secrets:' '  keychain:' '    service_prefix: "bad prefix"' 'integrations:' '  x:' '    bearer_token: keychain://threattracker/x-token'
+[[ "$validate_rc" -eq 1 && "$validate_out" == *'service_prefix must be'* ]] || case_ok=false
+validate_cfg kc-custom-prefix 'version: 1' 'secrets:' '  keychain:' '    service_prefix: my.tt' 'integrations:' '  x:' '    bearer_token: keychain://my.tt/x-token'
+[[ "$validate_rc" -eq 0 ]] || case_ok=false
+report 'keychain:// references must use the configured service, a plain item name, and no startup secret' "$case_ok"
+
 printf 'quit\n' >&3
 exec 3>&-
 unset COMMAND_FD

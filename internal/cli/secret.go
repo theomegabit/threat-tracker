@@ -26,6 +26,8 @@ func runSecret(name string, args []string, stdin io.Reader, stdout, stderr io.Wr
 		return runSecretSeal(path, stdin, stdout, stderr)
 	case "secret init":
 		return runSecretInit(path, stdout, stderr)
+	case "secret settle":
+		return runSecretSettle(path, stdout, stderr)
 	default:
 		if !webStopped {
 			writef(stderr, "secret rotate-key: refused: a paste in the web UI can race a rotation, so web must be stopped first; run `make rotate-key`, which stops web, rotates and starts it again (only that wrapper passes %s)\n", webStoppedFlag)
@@ -66,7 +68,7 @@ func keysForConfig(path string) (*secrets.Keys, error) {
 	if cfg == nil || config.HasErrors(issues) {
 		return nil, errors.New(path + " is not a valid configuration (run `make config-validate`)")
 	}
-	return secrets.KeysFor(cfg.Secrets.Provider, "")
+	return secrets.KeysFor(cfg.Secrets, "")
 }
 
 // runSecretSeal reads one value from stdin and prints it sealed to the public
@@ -139,6 +141,28 @@ func runSecretInit(path string, stdout, stderr io.Writer) int {
 	} else {
 		writef(stdout, "sealing key: kept\n")
 	}
+	return 0
+}
+
+// runSecretSettle finishes or abandons an interrupted key rotation, and creates
+// no key. `make init` runs it first.
+func runSecretSettle(path string, stdout, stderr io.Writer) int {
+	release, err := secrets.Lock(stderr, "secret settle")
+	if err != nil {
+		writef(stderr, "secret settle: %v\n", err)
+		return 1
+	}
+	defer release()
+	keys, err := keysForConfig(path)
+	if err != nil {
+		writef(stderr, "secret settle: %v\n", err)
+		return 1
+	}
+	if err := secrets.SettleRotation(keys, path); err != nil {
+		writef(stderr, "secret settle: %v\n", err)
+		return 1
+	}
+	writef(stdout, "no interrupted rotation left\n")
 	return 0
 }
 

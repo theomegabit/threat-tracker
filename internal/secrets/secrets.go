@@ -153,21 +153,44 @@ func FilePath(ref config.SecretRef) (p string, ok bool, err error) {
 	return p, true, nil
 }
 
-// Store holds resolved secrets in memory: file:// values, which are read once
-// when the worker is unlocked, and sealed:v1: values, which are opened again
-// whenever the config changes.
+// KeychainPath maps a keychain://<service>/<item> reference to the file
+// `make unlock` delivers its value in: /run/secrets/keychain.<item>. The worker
+// cannot reach the Keychain, which lives on the host (design §4.7). ok is false
+// when ref is not a keychain:// reference at all; err is set when it is one but
+// is malformed.
+func KeychainPath(ref config.SecretRef) (p string, ok bool, err error) {
+	_, item, ok, err := config.KeychainItem(ref)
+	if !ok || err != nil {
+		return "", ok, err
+	}
+	return path.Join(Root, config.KeychainFilePrefix+item), true, nil
+}
+
+// deliveredPath maps a file:// or keychain:// reference to the file unlock
+// delivers it in.
+func deliveredPath(ref config.SecretRef) (p string, ok bool, err error) {
+	if p, ok, err = FilePath(ref); ok {
+		return p, ok, err
+	}
+	return KeychainPath(ref)
+}
+
+// Store holds resolved secrets in memory: file:// and keychain:// values, which
+// are read when the worker is unlocked, and sealed:v1: values, which are opened
+// again whenever the config changes.
 type Store struct {
 	mu     sync.RWMutex
 	values map[config.SecretRef]string
 	sealed map[config.SecretRef]string
 }
 
-// Load reads every file:// reference in refs once. A reference that cannot be
-// read is returned in failed; its value is never part of an error or a log.
+// Load reads every file:// and keychain:// reference in refs from the files
+// unlock delivered. A reference that cannot be read is returned in failed; its
+// value is never part of an error or a log.
 func (s *Store) Load(refs []config.SecretRef) (loaded int, failed []config.SecretRef) {
 	values := make(map[config.SecretRef]string, len(refs))
 	for _, ref := range refs {
-		p, ok, err := FilePath(ref)
+		p, ok, err := deliveredPath(ref)
 		if !ok {
 			continue
 		}
@@ -234,8 +257,9 @@ func (s *Store) Get(ref config.SecretRef) (string, bool) {
 	return v, ok
 }
 
-// FilePaths returns the file paths of the valid file:// references in cfg, in
-// document order and without duplicates. cfg may be nil.
+// FilePaths returns the paths of the files unlock delivers for the valid
+// file:// and keychain:// references in cfg, in document order and without
+// duplicates. cfg may be nil.
 func FilePaths(cfg *config.Config) []string {
 	if cfg == nil {
 		return nil
@@ -243,7 +267,7 @@ func FilePaths(cfg *config.Config) []string {
 	seen := map[string]bool{}
 	var out []string
 	for _, use := range config.Refs(cfg) {
-		if p, ok, err := FilePath(use.Ref); ok && err == nil && !seen[p] {
+		if p, ok, err := deliveredPath(use.Ref); ok && err == nil && !seen[p] {
 			seen[p] = true
 			out = append(out, p)
 		}

@@ -126,14 +126,13 @@
         "provider": {
           "type": "string",
           "enum": [
-            "onepassword",
             "keychain",
-            "aws-sm",
+            "onepassword",
             "sealed",
             "file"
           ],
           "description": "Where secret values live",
-          "default": "onepassword"
+          "default": "keychain"
         },
         "sealing_public_key": {
           "type": "string",
@@ -159,30 +158,13 @@
           "properties": {
             "service_prefix": {
               "type": "string",
-              "description": "Keychain service-name prefix",
+              "description": "Keychain service name; every item the app keeps there uses it",
               "default": "threattracker"
             }
           },
           "additionalProperties": false,
           "type": "object",
           "description": "macOS Keychain provider settings"
-        },
-        "aws_sm": {
-          "properties": {
-            "region": {
-              "type": "string",
-              "description": "AWS region",
-              "default": "us-east-1"
-            },
-            "name_prefix": {
-              "type": "string",
-              "description": "AWS secret name prefix",
-              "default": "threattracker/"
-            }
-          },
-          "additionalProperties": false,
-          "type": "object",
-          "description": "AWS Secrets Manager provider settings"
         },
         "cache_ttl": {
           "type": "string",
@@ -370,7 +352,7 @@
               },
               "secret": {
                 "type": "string",
-                "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                "pattern": "^(op://.*|keychain://.*|sealed:v1:.*|file:///.*)?$"
               }
             },
             "additionalProperties": false,
@@ -434,7 +416,7 @@
             },
             "bearer_token": {
               "type": "string",
-              "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+              "pattern": "^(op://.*|keychain://.*|sealed:v1:.*|file:///.*)?$"
             },
             "interval": {
               "type": "string",
@@ -464,7 +446,7 @@
             },
             "app_password": {
               "type": "string",
-              "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+              "pattern": "^(op://.*|keychain://.*|sealed:v1:.*|file:///.*)?$"
             },
             "interval": {
               "type": "string",
@@ -494,7 +476,7 @@
             },
             "access_token": {
               "type": "string",
-              "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+              "pattern": "^(op://.*|keychain://.*|sealed:v1:.*|file:///.*)?$"
             },
             "interval": {
               "type": "string",
@@ -521,11 +503,11 @@
             },
             "client_id": {
               "type": "string",
-              "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+              "pattern": "^(op://.*|keychain://.*|sealed:v1:.*|file:///.*)?$"
             },
             "client_secret": {
               "type": "string",
-              "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+              "pattern": "^(op://.*|keychain://.*|sealed:v1:.*|file:///.*)?$"
             },
             "user_agent": {
               "type": "string"
@@ -591,7 +573,7 @@
               "properties": {
                 "api_key": {
                   "type": "string",
-                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                  "pattern": "^(op://.*|keychain://.*|sealed:v1:.*|file:///.*)?$"
                 }
               },
               "additionalProperties": false,
@@ -601,7 +583,7 @@
               "properties": {
                 "api_key": {
                   "type": "string",
-                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                  "pattern": "^(op://.*|keychain://.*|sealed:v1:.*|file:///.*)?$"
                 },
                 "search_depth": {
                   "type": "string",
@@ -618,7 +600,7 @@
               "properties": {
                 "api_key": {
                   "type": "string",
-                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                  "pattern": "^(op://.*|keychain://.*|sealed:v1:.*|file:///.*)?$"
                 }
               },
               "additionalProperties": false,
@@ -628,7 +610,7 @@
               "properties": {
                 "api_key": {
                   "type": "string",
-                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                  "pattern": "^(op://.*|keychain://.*|sealed:v1:.*|file:///.*)?$"
                 }
               },
               "additionalProperties": false,
@@ -648,7 +630,7 @@
             },
             "license_key": {
               "type": "string",
-              "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+              "pattern": "^(op://.*|keychain://.*|sealed:v1:.*|file:///.*)?$"
             },
             "refresh": {
               "type": "string",
@@ -665,7 +647,7 @@
             },
             "api_key": {
               "type": "string",
-              "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+              "pattern": "^(op://.*|keychain://.*|sealed:v1:.*|file:///.*)?$"
             }
           },
           "additionalProperties": false,
@@ -678,7 +660,7 @@
             },
             "token": {
               "type": "string",
-              "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+              "pattern": "^(op://.*|keychain://.*|sealed:v1:.*|file:///.*)?$"
             }
           },
           "additionalProperties": false,
@@ -726,11 +708,11 @@
                 },
                 "auth_key": {
                   "type": "string",
-                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                  "pattern": "^(op://.*|keychain://.*|sealed:v1:.*|file:///.*)?$"
                 },
                 "api_key": {
                   "type": "string",
-                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                  "pattern": "^(op://.*|keychain://.*|sealed:v1:.*|file:///.*)?$"
                 },
                 "daily_cap": {
                   "type": "integer",
@@ -751,11 +733,11 @@
                 },
                 "auth_key": {
                   "type": "string",
-                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                  "pattern": "^(op://.*|keychain://.*|sealed:v1:.*|file:///.*)?$"
                 },
                 "api_key": {
                   "type": "string",
-                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                  "pattern": "^(op://.*|keychain://.*|sealed:v1:.*|file:///.*)?$"
                 },
                 "daily_cap": {
                   "type": "integer",
@@ -776,11 +758,11 @@
                 },
                 "auth_key": {
                   "type": "string",
-                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                  "pattern": "^(op://.*|keychain://.*|sealed:v1:.*|file:///.*)?$"
                 },
                 "api_key": {
                   "type": "string",
-                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                  "pattern": "^(op://.*|keychain://.*|sealed:v1:.*|file:///.*)?$"
                 },
                 "daily_cap": {
                   "type": "integer",
@@ -801,11 +783,11 @@
                 },
                 "auth_key": {
                   "type": "string",
-                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                  "pattern": "^(op://.*|keychain://.*|sealed:v1:.*|file:///.*)?$"
                 },
                 "api_key": {
                   "type": "string",
-                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                  "pattern": "^(op://.*|keychain://.*|sealed:v1:.*|file:///.*)?$"
                 },
                 "daily_cap": {
                   "type": "integer",
@@ -826,11 +808,11 @@
                 },
                 "auth_key": {
                   "type": "string",
-                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                  "pattern": "^(op://.*|keychain://.*|sealed:v1:.*|file:///.*)?$"
                 },
                 "api_key": {
                   "type": "string",
-                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                  "pattern": "^(op://.*|keychain://.*|sealed:v1:.*|file:///.*)?$"
                 },
                 "daily_cap": {
                   "type": "integer",
@@ -851,11 +833,11 @@
                 },
                 "auth_key": {
                   "type": "string",
-                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                  "pattern": "^(op://.*|keychain://.*|sealed:v1:.*|file:///.*)?$"
                 },
                 "api_key": {
                   "type": "string",
-                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                  "pattern": "^(op://.*|keychain://.*|sealed:v1:.*|file:///.*)?$"
                 },
                 "daily_cap": {
                   "type": "integer",
@@ -876,11 +858,11 @@
                 },
                 "auth_key": {
                   "type": "string",
-                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                  "pattern": "^(op://.*|keychain://.*|sealed:v1:.*|file:///.*)?$"
                 },
                 "api_key": {
                   "type": "string",
-                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                  "pattern": "^(op://.*|keychain://.*|sealed:v1:.*|file:///.*)?$"
                 },
                 "daily_cap": {
                   "type": "integer",
@@ -901,11 +883,11 @@
                 },
                 "auth_key": {
                   "type": "string",
-                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                  "pattern": "^(op://.*|keychain://.*|sealed:v1:.*|file:///.*)?$"
                 },
                 "api_key": {
                   "type": "string",
-                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                  "pattern": "^(op://.*|keychain://.*|sealed:v1:.*|file:///.*)?$"
                 },
                 "daily_cap": {
                   "type": "integer",
@@ -926,11 +908,11 @@
                 },
                 "auth_key": {
                   "type": "string",
-                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                  "pattern": "^(op://.*|keychain://.*|sealed:v1:.*|file:///.*)?$"
                 },
                 "api_key": {
                   "type": "string",
-                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                  "pattern": "^(op://.*|keychain://.*|sealed:v1:.*|file:///.*)?$"
                 },
                 "daily_cap": {
                   "type": "integer",
@@ -951,11 +933,11 @@
                 },
                 "auth_key": {
                   "type": "string",
-                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                  "pattern": "^(op://.*|keychain://.*|sealed:v1:.*|file:///.*)?$"
                 },
                 "api_key": {
                   "type": "string",
-                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                  "pattern": "^(op://.*|keychain://.*|sealed:v1:.*|file:///.*)?$"
                 },
                 "daily_cap": {
                   "type": "integer",
@@ -976,11 +958,11 @@
                 },
                 "auth_key": {
                   "type": "string",
-                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                  "pattern": "^(op://.*|keychain://.*|sealed:v1:.*|file:///.*)?$"
                 },
                 "api_key": {
                   "type": "string",
-                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                  "pattern": "^(op://.*|keychain://.*|sealed:v1:.*|file:///.*)?$"
                 },
                 "daily_cap": {
                   "type": "integer",
@@ -1001,11 +983,11 @@
                 },
                 "auth_key": {
                   "type": "string",
-                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                  "pattern": "^(op://.*|keychain://.*|sealed:v1:.*|file:///.*)?$"
                 },
                 "api_key": {
                   "type": "string",
-                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                  "pattern": "^(op://.*|keychain://.*|sealed:v1:.*|file:///.*)?$"
                 },
                 "daily_cap": {
                   "type": "integer",
@@ -1026,11 +1008,11 @@
                 },
                 "auth_key": {
                   "type": "string",
-                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                  "pattern": "^(op://.*|keychain://.*|sealed:v1:.*|file:///.*)?$"
                 },
                 "api_key": {
                   "type": "string",
-                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                  "pattern": "^(op://.*|keychain://.*|sealed:v1:.*|file:///.*)?$"
                 },
                 "daily_cap": {
                   "type": "integer",
@@ -1051,11 +1033,11 @@
                 },
                 "auth_key": {
                   "type": "string",
-                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                  "pattern": "^(op://.*|keychain://.*|sealed:v1:.*|file:///.*)?$"
                 },
                 "api_key": {
                   "type": "string",
-                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                  "pattern": "^(op://.*|keychain://.*|sealed:v1:.*|file:///.*)?$"
                 },
                 "daily_cap": {
                   "type": "integer",
@@ -1076,11 +1058,11 @@
                 },
                 "auth_key": {
                   "type": "string",
-                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                  "pattern": "^(op://.*|keychain://.*|sealed:v1:.*|file:///.*)?$"
                 },
                 "api_key": {
                   "type": "string",
-                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                  "pattern": "^(op://.*|keychain://.*|sealed:v1:.*|file:///.*)?$"
                 },
                 "daily_cap": {
                   "type": "integer",
@@ -1117,7 +1099,7 @@
                 },
                 "api_key": {
                   "type": "string",
-                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                  "pattern": "^(op://.*|keychain://.*|sealed:v1:.*|file:///.*)?$"
                 },
                 "model": {
                   "type": "string"
@@ -1159,7 +1141,7 @@
                 },
                 "api_key": {
                   "type": "string",
-                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                  "pattern": "^(op://.*|keychain://.*|sealed:v1:.*|file:///.*)?$"
                 },
                 "organization": {
                   "type": "string"
@@ -1207,7 +1189,7 @@
                 },
                 "api_key": {
                   "type": "string",
-                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                  "pattern": "^(op://.*|keychain://.*|sealed:v1:.*|file:///.*)?$"
                 },
                 "model": {
                   "type": "string"
@@ -1249,7 +1231,7 @@
                 },
                 "api_key": {
                   "type": "string",
-                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                  "pattern": "^(op://.*|keychain://.*|sealed:v1:.*|file:///.*)?$"
                 },
                 "model": {
                   "type": "string"
@@ -1297,7 +1279,7 @@
                 },
                 "api_key": {
                   "type": "string",
-                  "pattern": "^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$"
+                  "pattern": "^(op://.*|keychain://.*|sealed:v1:.*|file:///.*)?$"
                 },
                 "model": {
                   "type": "string"

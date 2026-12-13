@@ -18,3 +18,15 @@ func injectedPromoteFailure() error {
 	}
 	return nil
 }
+
+// failPromoteCleanupEnv, when "1", makes the Keychain promotion stop after it
+// has made the new key current and before it deletes the staged copy, the state
+// a crash between the two steps leaves (both items hold the new key).
+const failPromoteCleanupEnv = "TT_E2E_FAIL_KEY_PROMOTE_CLEANUP"
+
+func injectedPromoteCleanupFailure() error {
+	if os.Getenv(failPromoteCleanupEnv) == "1" {
+		return errors.New("injected failure between updating the current key and deleting the staged one")
+	}
+	return nil
+}

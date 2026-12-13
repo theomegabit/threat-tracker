@@ -60,16 +60,12 @@ func Default() *Config {
 			},
 		},
 		Secrets: Secrets{
-			Provider: "onepassword",
+			Provider: "keychain",
 			OnePassword: OnePassword{
 				Vault: "ThreatTracker",
 			},
 			Keychain: Keychain{
 				ServicePrefix: "threattracker",
-			},
-			AWSSM: AWSSM{
-				Region:     "us-east-1",
-				NamePrefix: "threattracker/",
 			},
 			CacheTTL: 5 * minute,
 		},

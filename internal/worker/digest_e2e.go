@@ -12,8 +12,8 @@ import (
 	"github.com/theomegabit/threat-tracker/internal/secrets"
 )
 
-// digestEnv, when "1", makes the worker log a SHA-256 of each sealed value it
-// opens. It exists for the end-to-end suite, which proves the worker resolved
+// digestEnv, when "1", makes the worker log a SHA-256 of each sealed and each
+// keychain value it holds. It exists for the end-to-end suite, which proves the worker resolved
 // the exact plaintext without ever printing it. This file is compiled only with
 // the e2e build tag (the suite builds its image with it), so a normal or
 // published binary has no code that can log a digest.
@@ -24,9 +24,16 @@ func logSealedDigests(logger *slog.Logger, store *secrets.Store, uses []config.R
 		return
 	}
 	for _, use := range uses {
-		if plain, ok := store.Get(use.Ref); ok && secrets.IsSealed(string(use.Ref)) {
-			sum := sha256.Sum256([]byte(plain))
+		plain, ok := store.Get(use.Ref)
+		if !ok {
+			continue
+		}
+		sum := sha256.Sum256([]byte(plain))
+		switch {
+		case secrets.IsSealed(string(use.Ref)):
 			logger.Info("worker sealed value digest", "path", use.Path, "sha256", hex.EncodeToString(sum[:]))
+		case config.IsKeychainRef(use.Ref):
+			logger.Info("worker keychain value digest", "path", use.Path, "sha256", hex.EncodeToString(sum[:]))
 		}
 	}
 }
