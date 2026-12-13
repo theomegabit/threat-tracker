@@ -105,7 +105,13 @@ func configPath(name string, args []string, stderr io.Writer) (path string, code
 		return "", 2, false
 	}
 	if fs.NArg() > 0 {
-		writef(stderr, "threattracker: %s: unexpected argument %q\n", name, fs.Arg(0))
+		if strings.HasPrefix(name, "secret ") {
+			// A secret on the command line is visible in the process list, so
+			// say what to do without repeating the argument.
+			writef(stderr, "threattracker: %s: unexpected argument; values are read from standard input, never from arguments\n", name)
+		} else {
+			writef(stderr, "threattracker: %s: unexpected argument %q\n", name, fs.Arg(0))
+		}
 		return "", 2, false
 	}
 
@@ -283,7 +289,13 @@ func runConfigSet(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	w := &config.Writer{Path: path}
-	if _, err := w.Save(edited, config.Hash(raw)); err != nil {
+	_, err = w.Save(edited, config.Hash(raw))
+	if err != nil && config.Committed(err) {
+		// The new value is saved; only the history could not be pruned.
+		writef(stderr, "config set: warning: %v\n", err)
+		err = nil
+	}
+	if err != nil {
 		var invalid *config.InvalidError
 		if errors.As(err, &invalid) {
 			for _, issue := range invalid.Issues {
@@ -298,25 +310,9 @@ func runConfigSet(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// setPath sets key to value. When a parent mapping is absent it adds the
-// shortest missing branch as one nested value, so "secrets.provider" works on
-// a file that has no secrets: block yet.
+// setPath sets key to value, adding any missing parent mapping.
 func setPath(raw []byte, key, value string) ([]byte, error) {
-	edited, err := config.SetValue(raw, key, value)
-	if err == nil {
-		return edited, nil
-	}
-	parts := strings.Split(key, ".")
-	for cut := len(parts) - 1; cut >= 1; cut-- {
-		var nested any = value
-		for i := len(parts) - 1; i >= cut; i-- {
-			nested = map[string]any{parts[i]: nested}
-		}
-		if edited, retry := config.SetValue(raw, strings.Join(parts[:cut], "."), nested); retry == nil {
-			return edited, nil
-		}
-	}
-	return nil, err
+	return config.SetValueCreating(raw, key, value)
 }
 
 // interleaveFlags moves "--file PATH" in front of the positional arguments so

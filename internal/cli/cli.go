@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"os"
 	"regexp"
 	"strings"
 )
@@ -30,8 +31,9 @@ commands:
   config env           print the resolved environment settings
   config refs          list the secret references the configuration uses
   config set           set one setting in the configuration file, keeping the rest of the file as it is
-  secret seal          seal a value read from stdin (not implemented yet)
-  secret rotate-key    rotate the value sealing key (not implemented yet)
+  secret init          create the value sealing key if there is none
+  secret seal          seal a value read from stdin and print it as sealed:v1:...
+  secret rotate-key    rotate the value sealing key and re-seal every sealed value (run via "make rotate-key", which stops web)
   version              print the version
 
 environment:
@@ -70,9 +72,10 @@ var commands = []command{
 	{"config env", "print the resolved environment settings", nil},
 	{"config refs", "list the secret references the configuration uses", nil},
 	{"config set", "set one non-secret setting (config set PATH VALUE [--file PATH]); VALUE is visible in the process list", nil},
-	{"secret", "seal secret values and manage the sealing key", []string{"seal", "rotate-key"}},
-	{"secret seal", "seal a value read from stdin (not implemented yet, P1)", nil},
-	{"secret rotate-key", "rotate the value sealing key (not implemented yet, P1)", nil},
+	{"secret", "seal secret values and manage the sealing key", []string{"init", "seal", "rotate-key"}},
+	{"secret init", "create the value sealing key if there is none (secret init [--file PATH])", nil},
+	{"secret seal", "seal a value read from stdin and print it as sealed:v1:... (secret seal [--file PATH])", nil},
+	{"secret rotate-key", "rotate the value sealing key and re-seal every sealed value (secret rotate-key [--file PATH]); refused unless web is stopped: use `make rotate-key`", nil},
 	{"version", "print the version", nil},
 }
 
@@ -139,7 +142,7 @@ func Run(args []string, version string, stdout, stderr io.Writer) int {
 		writef(stdout, "%s: %s\n", cmd.name, cmd.brief)
 		return 0
 	}
-	if len(rest) > 0 && !strings.HasPrefix(cmd.name, "config ") && cmd.name != "healthcheck" {
+	if len(rest) > 0 && !strings.HasPrefix(cmd.name, "config ") && !strings.HasPrefix(cmd.name, "secret ") && cmd.name != "healthcheck" {
 		writef(stderr, "threattracker: %s: unexpected argument %q\n\n", cmd.name, rest[0])
 		writeString(stderr, usage)
 		return 2
@@ -159,6 +162,8 @@ func Run(args []string, version string, stdout, stderr io.Writer) int {
 		return runConfig(cmd.name, rest, stdout, stderr)
 	case "config set":
 		return runConfigSet(rest, stdout, stderr)
+	case "secret init", "secret seal", "secret rotate-key":
+		return runSecret(cmd.name, rest, os.Stdin, stdout, stderr)
 	case "migrate":
 		return runMigrate(logger, stdout, false)
 	case "migrate status":

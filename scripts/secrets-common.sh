@@ -12,13 +12,18 @@ store_dir=${TT_SECRETS_STORE:-$repo_root/secrets}
 stage_dir=${TT_SECRETS_STAGE:-$repo_root/run/secrets}
 config_file=${TT_CONFIG:-$repo_root/config/threattracker.yaml}
 
+# The worker's sealing private key (design §4.7, "Encryption used for sealed
+# values"). Only the worker is ever given it: web seals with the public key
+# alone, so even a compromised web container cannot open a sealed value.
+sealing_key_name=worker_x25519.key
+
 # Startup secret files and the service that owns each one (design §4.7).
 # postgres also gets the three role passwords: deploy/postgres/initdb/10-roles.sh
 # reads them on the first initialisation only.
 service_files() {
   case $1 in
     web) echo db_tt_web_password ;;
-    worker) echo db_tt_worker_password ;;
+    worker) echo "db_tt_worker_password $sealing_key_name" ;;
     migrate) echo db_tt_migrate_password ;;
     postgres) echo db_postgres_password db_tt_migrate_password db_tt_web_password db_tt_worker_password ;;
   esac
@@ -27,8 +32,10 @@ all_secret_names="db_postgres_password db_tt_migrate_password db_tt_web_password
 
 # Startup secrets that belong to other services. The worker may not name them
 # in a file:// reference (internal/config enforces the same list); its own
-# password is the one exception.
-reserved_for_worker="db_postgres_password db_tt_migrate_password db_tt_web_password"
+# password is the one exception. Its sealing key is reserved too: a file://
+# reference to it would hand the private key to whatever integration uses that
+# field as a credential.
+reserved_for_worker="db_postgres_password db_tt_migrate_password db_tt_web_password $sealing_key_name"
 
 # Compared case-insensitively: macOS file systems are, so DB_POSTGRES_PASSWORD
 # in the store is the same file as db_postgres_password.
@@ -285,11 +292,12 @@ config_file_refs() {
     grep -o 'file:///run/secrets/[A-Za-z0-9][A-Za-z0-9._-]*' | sed 's|^file:///run/secrets/||' | sort -u || true
 }
 
-# Every provider other than `file` arrives in a later card of the secrets work.
+# Every provider other than `file` and `sealed` arrives in a later card of the
+# secrets work. `sealed` keeps its startup secrets and the sealing key in
+# ./secrets, exactly as `file` does (design §4.7).
 provider_not_ready() {
   case $1 in
-    file) return 1 ;;
-    sealed) printf '%s: provider "sealed" is not implemented yet (card 2/6)\n' "$2" >&2 ;;
+    file | sealed) return 1 ;;
     onepassword) printf '%s: provider "onepassword" is not implemented yet (card 3/6)\n' "$2" >&2 ;;
     keychain) printf '%s: provider "keychain" is not implemented yet (card 4/6)\n' "$2" >&2 ;;
     aws-sm) printf '%s: provider "aws-sm" is not implemented yet (card 5/6)\n' "$2" >&2 ;;

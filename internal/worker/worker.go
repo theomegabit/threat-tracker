@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -27,6 +28,9 @@ const (
 	defaultConfig   = "config/threattracker.yaml"
 	defaultListen   = "127.0.0.1:8081"
 	pingEvery       = 15 * time.Second
+
+	// sealingKeyEnv names the file holding the worker's sealing private key.
+	sealingKeyEnv = "TT_SEALING_KEY_FILE" // #nosec G101 -- an environment variable name, not a credential
 )
 
 // Run serves health locally while retrying database connections and pings
@@ -72,6 +76,17 @@ func Run(ctx context.Context, logger *slog.Logger) error {
 		}
 	}()
 
+	vault := &sealedVault{logger: logger, locked: &locked, files: files}
+	watcher := config.NewWatcher(configPath(), 0, logger)
+	watcher.OnChange = func(ev config.Event) {
+		if ev.Config != nil {
+			vault.configChanged(workerCtx, ev.Config)
+		}
+	}
+	_ = watcher.Load()
+	watcherDone := make(chan struct{})
+	go func() { defer close(watcherDone); _ = watcher.Run(workerCtx) }()
+
 	dbDone := make(chan struct{})
 	go func() {
 		defer close(dbDone)
@@ -82,13 +97,17 @@ func Run(ctx context.Context, logger *slog.Logger) error {
 		if err := db.LoadPassword(); err != nil {
 			logger.Error("worker database password unavailable", "err", err)
 		}
-		var store secrets.Store
-		loaded, failed := store.Load(secrets.References(cfg))
-		for _, ref := range failed {
-			logger.Warn("worker could not read a file secret reference", "ref", ref)
+		current, _ := watcher.Current()
+		if current == nil {
+			current = cfg
 		}
+		loaded := vault.load(current)
 		secrets.Consume(files...)
 		locked.Store(false)
+		// A change that landed while locked was ignored; apply the latest.
+		if latest, _ := watcher.Current(); latest != nil && latest != current {
+			vault.configChanged(workerCtx, latest)
+		}
 		logger.Info("worker secrets loaded", "file_refs", loaded, "was_locked", wasLocked)
 		pingDatabase(workerCtx, logger, &healthy, unlockAudit(len(files), wasLocked))
 	}()
@@ -107,17 +126,163 @@ func Run(ctx context.Context, logger *slog.Logger) error {
 		return fmt.Errorf("worker health server shutdown: %w", err)
 	}
 	<-dbDone
+	<-watcherDone
 	return runErr
 }
 
 // secretFiles lists every file the worker needs before it can run: its
-// database password and each file:// reference in the configuration.
+// database password, its sealing key and each file:// reference in the
+// configuration.
 func secretFiles(cfg *config.Config) []string {
 	files := secrets.FilePaths(cfg)
+	if p := os.Getenv(sealingKeyEnv); p != "" {
+		files = append([]string{p}, files...)
+	}
 	if p := db.PasswordFilePath(); p != "" {
 		files = append([]string{p}, files...)
 	}
 	return files
+}
+
+func configPath() string {
+	if path := os.Getenv(configEnv); path != "" {
+		return path
+	}
+	return defaultConfig
+}
+
+// sealedVault holds what the worker resolved from the configuration: file://
+// values (read once, when unlocked) and sealed:v1: values (opened with the
+// sealing key, again whenever the config changes). Plaintext lives only in
+// memory and is never logged; a value that cannot be opened is named by its
+// config path alone.
+type sealedVault struct {
+	logger *slog.Logger
+	locked *atomic.Bool
+	files  []string
+
+	mu        sync.Mutex
+	store     secrets.Store
+	priv      *secrets.Key
+	relocking bool
+}
+
+// load reads the sealing key and the file:// values and opens every sealed
+// value. It returns how many file:// values it loaded.
+func (v *sealedVault) load(cfg *config.Config) int {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	loaded, failed := v.store.Load(secrets.References(cfg))
+	for _, ref := range failed {
+		v.logger.Warn("worker could not read a file secret reference", "ref", ref)
+	}
+	secrets.Wipe(v.priv)
+	v.priv = loadSealingKey(v.logger)
+	v.resolveLocked(cfg)
+	return loaded
+}
+
+// configChanged re-resolves the sealed values after the config changed. When the
+// config now names a different sealing public key (rotate-key ran), the key in
+// memory is stale: the worker goes back to "locked" and waits for `make unlock`
+// to deliver the new key, keeping the values it already has meanwhile.
+func (v *sealedVault) configChanged(ctx context.Context, cfg *config.Config) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.locked.Load() || v.relocking {
+		return
+	}
+	if v.priv != nil {
+		if want, err := secrets.ParsePublicKey(cfg.Secrets.SealingPublicKey); err == nil {
+			if have, derr := secrets.PublicFrom(v.priv); derr == nil && !secrets.SamePublic(want, have) {
+				v.relocking = true
+				v.locked.Store(true)
+				v.logger.Warn("worker is locked: the sealing key changed; run `make unlock` on the host")
+				go v.reload(ctx)
+				return
+			}
+		}
+	}
+	v.resolveLocked(cfg)
+}
+
+// reload waits for the files unlock delivers again, then loads the new key. The
+// configuration it resolves is read from disk now, under the lock that also
+// keeps configChanged out: changes made while the worker was locked were ignored
+// by configChanged, and the snapshot that made the worker lock may be several
+// edits old. The delivered key must be the one the current config names; if it
+// is not (an old key delivered, or the config changed again) the worker stays
+// locked, drops what was delivered, and waits for the next unlock.
+func (v *sealedVault) reload(ctx context.Context) {
+	for {
+		if _, err := secrets.WaitUnlocked(ctx, v.logger, "worker", v.files...); err != nil {
+			return
+		}
+		v.mu.Lock()
+		cfg := loadConfig(v.logger)
+		priv := loadSealingKey(v.logger)
+		if cfg == nil || priv == nil || !keyMatchesConfig(priv, cfg) {
+			secrets.Wipe(priv)
+			secrets.Consume(v.files...)
+			v.mu.Unlock()
+			v.logger.Error("worker stays locked: the delivered sealing key does not match secrets.sealing_public_key in the current config; run `make unlock` again")
+			continue
+		}
+		secrets.Wipe(v.priv)
+		v.priv = priv
+		v.resolveLocked(cfg)
+		secrets.Consume(v.files...)
+		v.relocking = false
+		v.locked.Store(false)
+		v.mu.Unlock()
+		v.logger.Info("worker secrets loaded", "was_locked", true, "reason", "sealing key changed")
+		return
+	}
+}
+
+// keyMatchesConfig reports whether priv is the private half of the sealing
+// public key the config names.
+func keyMatchesConfig(priv *secrets.Key, cfg *config.Config) bool {
+	want, err := secrets.ParsePublicKey(cfg.Secrets.SealingPublicKey)
+	if err != nil {
+		return false
+	}
+	have, err := secrets.PublicFrom(priv)
+	return err == nil && secrets.SamePublic(want, have)
+}
+
+// resolveLocked opens every sealed value in cfg with the key held in memory.
+func (v *sealedVault) resolveLocked(cfg *config.Config) {
+	uses := config.Refs(cfg)
+	opened, failed := v.store.ResolveSealed(uses, v.priv)
+	for _, path := range failed {
+		v.logger.Warn("worker could not open a sealed value", "path", path)
+	}
+	if opened > 0 || len(failed) > 0 {
+		v.logger.Info("worker sealed values resolved", "opened", opened, "failed", len(failed))
+	}
+	logSealedDigests(v.logger, &v.store, uses)
+}
+
+// loadSealingKey reads the worker's private key from the file unlock delivered.
+// It returns nil, and says why without naming any content, when there is none.
+// The string the file is read into cannot be wiped from Go, so a copy of the key
+// stays in memory until the runtime reuses it; the decoded Key is wiped when the
+// worker replaces it.
+func loadSealingKey(logger *slog.Logger) *secrets.Key {
+	p := os.Getenv(sealingKeyEnv)
+	if p == "" {
+		return nil
+	}
+	content, err := secrets.Read(p)
+	if err == nil {
+		var key *secrets.Key
+		if key, err = secrets.ParsePrivateKey(content); err == nil {
+			return key
+		}
+	}
+	logger.Error("worker sealing key unavailable", "err", err)
+	return nil
 }
 
 // unlockAudit returns the insert that records the unlock event in

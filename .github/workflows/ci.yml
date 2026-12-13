@@ -152,6 +152,51 @@ jobs:
       - name: Secrets end-to-end
         run: make secrets-e2e
 
+  sealed-e2e:
+    name: sealed-e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          # No go.sum until the module gains dependencies (see lint job).
+          cache: false
+
+      # Record what the suite ran on.
+      - name: Record Docker and host tools
+        run: |
+          docker version --format 'docker {{.Client.Version}} / engine {{.Server.Version}}'
+          docker compose version
+          docker buildx version
+          docker info --format '{{.OSType}} {{.Architecture}} {{json .SecurityOptions}}'
+          tar --version | head -n 1
+          python3 --version
+          openssl version
+
+      # web/dist is git-ignored and embedded via go:embed; the suite runs the
+      # Go binary on the host as well as in the image.
+      - name: Build web assets
+        run: make web
+
+      # The suite prints which check failed, never a secret value: every log it
+      # shows goes through a redactor, and it generates throwaway secrets only.
+      - name: Sealed values end-to-end
+        run: make sealed-e2e
+
   image:
     name: image
     needs:

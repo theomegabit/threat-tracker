@@ -63,6 +63,7 @@ type Service struct {
 	preOrder          expiryIndex[[32]byte]
 	rateOrder         expiryIndex[string]
 	rates             map[string]rate
+	sealer            *configSealer
 	mux               *http.ServeMux
 	done              chan struct{}
 }

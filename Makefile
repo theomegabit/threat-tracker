@@ -18,7 +18,7 @@ GO_BUILD := CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(V
 .PHONY: help web build lint image sbom scan noshell config-e2e compose-e2e \
         init up unlock down logs restart backup \
         config-validate config-show security-check require-compose \
-        db-e2e config-versions-e2e secrets-e2e
+        db-e2e config-versions-e2e secrets-e2e sealed-e2e rotate-key
 
 help: ## Show this help
 	@echo "ThreatTracker targets:"
@@ -108,6 +108,9 @@ up: require-compose ## Start the stack: build, unlock (deliver secrets), wait un
 	docker compose build; \
 	./scripts/unlock.sh
 
+rotate-key: ## Replace the value sealing key and re-seal every sealed value (stops web briefly, then unlocks)
+	./scripts/rotate-key.sh
+
 unlock: require-compose ## Deliver startup secrets again (after a restart left a service locked)
 	./scripts/unlock.sh
 
@@ -158,6 +161,9 @@ config-versions-e2e: ## Prove config change audit writes and outage recovery
 
 secrets-e2e: ## Prove startup secret delivery, unlock-and-delete and the locked state
 	./scripts/secrets-e2e.sh
+
+sealed-e2e: ## Prove sealed values: keypair, seal, worker resolution, paste API, rotation
+	./scripts/sealed-e2e.sh
 
 .PHONY: auth-e2e breached-verify breached-rebuild
 

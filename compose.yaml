@@ -56,6 +56,7 @@ services:
       TT_DB_NAME: threattracker
       TT_DB_USER: tt_worker
       TT_DB_PASSWORD_FILE: /run/secrets/db_tt_worker_password
+      TT_SEALING_KEY_FILE: /run/secrets/worker_x25519.key
       TT_WORKER_HEALTH_LISTEN: 127.0.0.1:8081
       HTTP_PROXY: http://egress-proxy:4750
       HTTPS_PROXY: http://egress-proxy:4750
