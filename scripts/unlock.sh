@@ -4,9 +4,11 @@
 # `make unlock`.
 #
 #  1. Remove what crashed runs left (sweep_stale: only directories whose owner
-#     is dead), then copy each service's files from the provider store into
-#     ./run/secrets/.run.XXXXXX/<service>/ (a directory of this run alone;
-#     directories 0700, files 0600).
+#     is dead), then copy each service's files from the provider store (./secrets,
+#     or the macOS Keychain, read on this host with `security find-generic-password
+#     -w`) into ./run/secrets/.run.XXXXXX/<service>/ (a directory of this run
+#     alone; directories 0700, files 0600). Only the worker is given the
+#     file:// and keychain:// references of the config and the sealing key.
 #  2. Start the stack in dependency order and push those files into each
 #     running container with `docker cp`. The target is a RAM-backed volume
 #     owned by the service's uid; compose.yaml explains why it is not a bind
@@ -129,7 +131,13 @@ cd "$repo_root"
 # An interrupted `make rotate-key` can leave the new sealing key beside the old
 # one. Delivering the old key would leave the worker unable to open the values
 # the config now holds, so stop and let init finish or abandon the rotation.
-if [ -e "$store_dir/$sealing_key_name.next" ] || [ -L "$store_dir/$sealing_key_name.next" ]; then
+if [ "$provider" = keychain ]; then
+  kc_setup || exit 1
+  if kc_exists "$sealing_key_name.next"; then
+    printf 'unlock: %s.next in the macOS Keychain (service %s) is a sealing key left by an interrupted rotation; run "make init" to finish it, then retry\n' "$sealing_key_name" "$kc_service" >&2
+    exit 1
+  fi
+elif [ -e "$store_dir/$sealing_key_name.next" ] || [ -L "$store_dir/$sealing_key_name.next" ]; then
   printf 'unlock: %s.next in %s is a sealing key left by an interrupted rotation; run "make init" to finish it, then retry\n' "$sealing_key_name" "$store_dir" >&2
   exit 1
 fi
@@ -170,6 +178,52 @@ for name in $worker_refs; do
     printf 'unlock: the config has a file:// reference to %s, a startup secret that belongs to another service; remove or rename it\n' "$name" >&2
     exit 1
   fi
+  if has_keychain_prefix "$name"; then
+    printf 'unlock: the config has a file:// reference to %s; the keychain. prefix (in any letter case) is reserved for macOS Keychain values; use a different file name\n' "$name" >&2
+    exit 1
+  fi
+done
+# keychain:// references are read from the Keychain here, on the host (the
+# containers cannot reach it), and delivered to the worker as keychain.<item>.
+# They are checked first: the configured service, a plain item name, and not a
+# startup secret that belongs to another service.
+keychain_refs=$(config_keychain_refs)
+if [ -n "$keychain_refs" ]; then
+  if ! keychain_available; then
+    printf 'unlock: the config has keychain:// references, and the macOS Keychain is not available on this system (%s)\n' "$(keychain_os)" >&2
+    exit 1
+  fi
+  kc_setup || exit 1
+  for ref in $keychain_refs; do
+    ref_service=${ref%%/*} ref_item=${ref#*/}
+    if [ "$ref_service" != "$kc_service" ] || [ "$ref_item" = "$ref" ] || ! keychain_item_ok "$ref_item"; then
+      printf 'unlock: the config has the keychain reference keychain://%s; it must look like keychain://%s/<item> (lower-case letters, digits, dot, dash, underscore)\n' "$ref" "$kc_service" >&2
+      exit 1
+    fi
+    if is_reserved_for_worker "$ref_item"; then
+      printf 'unlock: the config has a keychain:// reference to %s, a startup secret that belongs to another service; remove or rename it\n' "$ref_item" >&2
+      exit 1
+    fi
+    worker_refs="$worker_refs keychain.$ref_item"
+  done
+fi
+
+# Two references that stage to names equal when letters are folded would be one
+# file on a case-insensitive file system (macOS): one value would overwrite the
+# other. (A reference to the worker's own password file in other letter case is
+# the same file with the same content, and stays allowed.) The worker's own
+# startup files are staged first, so they take part: a reference named
+# DB_TT_WORKER_PASSWORD would overwrite the staged db_tt_worker_password.
+seen_names=$(service_files worker)
+for name in $worker_refs; do
+  lower=$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]')
+  for other in $seen_names; do
+    if [ "$(printf '%s' "$other" | tr '[:upper:]' '[:lower:]')" = "$lower" ] && [ "$other" != "$name" ]; then
+      printf 'unlock: the staged file %s would be the same file as %s on a case-insensitive file system (macOS); use names that differ by more than letter case\n' "$name" "$other" >&2
+      exit 1
+    fi
+  done
+  seen_names="$seen_names $name"
 done
 
 umask 077
@@ -178,8 +232,41 @@ mkdir -p "$stage_dir"
 chmod 0700 "$stage_dir"
 run_dir=$(claim_run_dir) || { printf 'unlock: could not create a staging directory under %s\n' "$stage_dir" >&2; exit 1; }
 
+# Copies a value read from the Keychain into this run's staging. The value goes
+# through a shell variable and `printf` (a builtin), never an argument.
+stage_keychain() { # service item file
+  local value
+  require_lock
+  if ! kc_exists "$2"; then
+    printf 'unlock: the macOS Keychain (service %s) has no item %s; run "make init" for a startup secret, or add the item with the command the web UI shows\n' "$kc_service" "$2" >&2
+    exit 1
+  fi
+  if ! value=$(kc_read "$2" 2>/dev/null) || [ -z "$value" ]; then
+    printf 'unlock: could not read the Keychain item %s (service %s): it is empty, or the Keychain is locked or access was denied\n' "$2" "$kc_service" >&2
+    exit 1
+  fi
+  mkdir -p "$run_dir/$1"
+  chmod 0700 "$run_dir/$1"
+  printf '%s\n' "$value" >"$run_dir/$1/$3"
+  value=
+  chmod 0600 "$run_dir/$1/$3"
+}
+
 stage_file() { # service name
   local src=$store_dir/$2
+  # A staged sealing key belongs to a rotation in progress, under any provider:
+  # it is never delivered, whatever named it.
+  case $(printf '%s' "$2" | tr '[:upper:]' '[:lower:]') in
+    "$sealing_key_name.next" | "keychain.$sealing_key_name.next")
+      printf 'unlock: refusing to deliver %s, the staged key of an interrupted rotation; run "make init" to settle it\n' "$2" >&2
+      exit 1 ;;
+  esac
+  case $2 in
+    keychain.*) stage_keychain "$1" "${2#keychain.}" "$2"; return ;;
+  esac
+  if [ "$provider" = keychain ]; then
+    case " $all_secret_names $sealing_key_name " in *" $2 "*) stage_keychain "$1" "$2" "$2"; return ;; esac
+  fi
   require_lock
   # A store file that is a symlink (or anything but a regular file) could
   # point at another service's secret, e.g. a worker file aliasing the

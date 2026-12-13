@@ -33,8 +33,7 @@ Everything else applies without a restart. For these, edit then run `make up`:
 Secret fields take a reference, never a plain value. Accepted formats:
 
 - `op://ThreatTracker/Item/field`
-- `keychain://threattracker/item-name`
-- `aws-sm://threattracker/item#json_key`
+- `keychain://threattracker/item-name` (macOS Keychain: the service is `secrets.keychain.service_prefix`; `make unlock` reads the item on the host and delivers it to the worker)
 - `sealed:v1:BASE64…` (from `threattracker secret seal`, or pasted in the UI; `make rotate-key` re-seals them; it briefly stops the web UI while it does, because a paste in the UI must not race the rotation)
 - `file:///run/secrets/name` (the file is `./secrets/name` on the host; `make unlock` delivers it to the worker)
 

@@ -337,8 +337,12 @@ check 'config validate refuses an UPPERCASE alias of the superuser password' bas
 rc=0
 TT_CONFIG="$m1/config-upper.yaml" TT_SECRETS_STAGE="$m1/stage-upper" ./scripts/unlock.sh >"$m1/upper-unlock.log" 2>&1 || rc=$?
 check 'unlock refuses the UPPERCASE alias too, and stages nothing' bash -c "[ '$rc' -ne 0 ] && grep -q 'belongs to another service' '$m1/upper-unlock.log' && [ ! -e '$m1/stage-upper' ]"
-sed 's|file:///run/secrets/probe_secret|file:///run/secrets/Db_Tt_Worker_Password|' "$TT_CONFIG" >"$m1/config-own-case.yaml"
-check 'control: a mixed-case reference to the worker'"'"'s OWN password is still allowed' go run ./cmd/threattracker config validate --file "$m1/config-own-case.yaml"
+sed 's|file:///run/secrets/probe_secret|file:///run/secrets/db_tt_worker_password|' "$TT_CONFIG" >"$m1/config-own-case.yaml"
+check 'control: a reference to the worker'"'"'s OWN password in its canonical spelling is still allowed' go run ./cmd/threattracker config validate --file "$m1/config-own-case.yaml"
+sed 's|file:///run/secrets/probe_secret|file:///run/secrets/Db_Tt_Worker_Password|' "$TT_CONFIG" >"$m1/config-own-mixed.yaml"
+rc=0
+go run ./cmd/threattracker config validate --file "$m1/config-own-mixed.yaml" >"$m1/own-mixed.log" 2>&1 || rc=$?
+check 'a mixed-case spelling of the worker'"'"'s own password is refused (it would overwrite the staged lower-case file)' bash -c "[ '$rc' -ne 0 ] && grep -q 'case-insensitive' '$m1/own-mixed.log'"
 rm -f "$stageonly_unlock" "$unguarded_unlock"
 
 # ── The secret reader never blocks on a FIFO (M4) ─────────────────────────

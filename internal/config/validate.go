@@ -72,6 +72,11 @@ func Validate(c *Config, raw []byte) []Issue {
 	issues = append(issues, sem...)
 
 	for i := range issues {
+		// A config written before AWS Secrets Manager was removed still has this
+		// block; say why it is refused instead of "additional property".
+		if issues[i].Path == "secrets.aws_sm" {
+			issues[i].Message = awsSMUnsupported
+		}
 		if issues[i].Severity == "" {
 			issues[i].Severity = "error"
 		}
@@ -208,7 +213,7 @@ const durationMessage = "must be a duration such as 15m, 6h or 7d (units s, m, h
 // itself) instead of leaking the offending value into the message.
 func schemaMessage(e *jsonschema.OutputError, isSecret bool) string {
 	if isSecret {
-		return "secret field must be a reference (op://, keychain://, aws-sm://, sealed:v1: or file:///), not a plain value"
+		return secretFieldMessage
 	}
 	if p, ok := e.Kind.(*kind.Pattern); ok {
 		switch p.Want {
@@ -353,7 +358,13 @@ func semanticIssues(c *Config) []Issue {
 	if !validSecretProvider(c.Secrets.Provider) {
 		issues = append(issues, Issue{
 			Path:    "secrets.provider",
-			Message: fmt.Sprintf("provider must be one of onepassword, keychain, aws-sm, sealed, file, got %q", c.Secrets.Provider),
+			Message: providerMessage(c.Secrets.Provider),
+		})
+	}
+	if !ValidKeychainName(c.Secrets.Keychain.ServicePrefix) {
+		issues = append(issues, Issue{
+			Path:    "secrets.keychain.service_prefix",
+			Message: "service_prefix must be letters, digits, dot, dash or underscore, start with a letter or digit, and be at most 64 characters",
 		})
 	}
 
@@ -378,22 +389,91 @@ func semanticIssues(c *Config) []Issue {
 	issues = append(issues, dashboardIssues(c.Dashboards)...)
 
 	for _, ref := range Refs(c) {
-		if ref.Ref != "" && !ref.Ref.Valid() {
-			issues = append(issues, Issue{
-				Path:    ref.Path,
-				Message: "secret field must be a reference (op://, keychain://, aws-sm://, sealed:v1: or file:///), not a plain value",
-			})
+		switch {
+		case strings.HasPrefix(string(ref.Ref), awsSMScheme):
+			issues = append(issues, Issue{Path: ref.Path, Message: awsSMUnsupported})
+		case ref.Ref != "" && !ref.Ref.Valid():
+			issues = append(issues, Issue{Path: ref.Path, Message: secretFieldMessage})
+		}
+		if msg := keychainRefIssue(ref.Ref, c.Secrets.Keychain.ServicePrefix); msg != "" {
+			issues = append(issues, Issue{Path: ref.Path, Message: msg})
 		}
 		if name, ok := ReservedFileSecret(ref.Ref); ok {
-			issues = append(issues, Issue{
-				Path:    ref.Path,
-				Message: fmt.Sprintf("file reference names %s, a startup secret that belongs to another service; use a different file name", name),
-			})
+			message := fmt.Sprintf("file reference names %s, a startup secret that belongs to another service; use a different file name", name)
+			if HasKeychainFilePrefix(name) {
+				message = fmt.Sprintf("file reference names %s, a name reserved for macOS Keychain values; use a different file name", name)
+			}
+			issues = append(issues, Issue{Path: ref.Path, Message: message})
 		}
 	}
+	issues = append(issues, stagedNameCollisions(Refs(c))...)
 
 	return issues
 }
+
+// StagedName returns the file name `make unlock` gives the worker for ref under
+// /run/secrets: the file's own name for file:///run/secrets/<name>, or
+// keychain.<item> for keychain://<service>/<item>. ok is false for any other
+// kind of reference.
+func StagedName(ref SecretRef) (name string, ok bool) {
+	if _, item, isKeychain, err := KeychainItem(ref); isKeychain {
+		if err != nil {
+			return "", false
+		}
+		return KeychainFilePrefix + item, true
+	}
+	s := string(ref)
+	const prefix = "file://"
+	if !strings.HasPrefix(s, prefix) {
+		return "", false
+	}
+	p := path.Clean(strings.TrimPrefix(s, prefix))
+	if path.Dir(p) != "/run/secrets" {
+		return "", false
+	}
+	return path.Base(p), true
+}
+
+// stagedNameCollisions reports references whose staged files would be the same
+// file on a case-insensitive file system (macOS) without being the same name:
+// staging would overwrite one value with the other and deliver the wrong one.
+// (A reference to the worker's own password file in other letter case is not a
+// collision: on a case-insensitive file system it is the same file with the same
+// content, which is why it stays allowed.)
+func stagedNameCollisions(uses []RefUse) []Issue {
+	var issues []Issue
+	// The startup files `make unlock` stages for the worker come first: a
+	// reference that differs from one of them only in letter case would
+	// overwrite it (DB_TT_WORKER_PASSWORD over db_tt_worker_password), and the
+	// worker needs the exact lower-case name. The canonical spelling is the
+	// same file with the same content, so it stays allowed.
+	first := map[string]string{}
+	for _, name := range workerStartupFiles {
+		first[strings.ToLower(name)] = name
+	}
+	for _, use := range uses {
+		name, ok := StagedName(use.Ref)
+		if !ok {
+			continue
+		}
+		key := strings.ToLower(name)
+		other, seen := first[key]
+		switch {
+		case !seen:
+			first[key] = name
+		case other != name:
+			issues = append(issues, Issue{
+				Path:    use.Path,
+				Message: fmt.Sprintf("the staged file %s would be the same file as %s on a case-insensitive file system (macOS); use names that differ by more than letter case", name, other),
+			})
+		}
+	}
+	return issues
+}
+
+// workerStartupFiles are the files `make unlock` always stages for the worker
+// (scripts/secrets-common.sh service_files worker).
+var workerStartupFiles = []string{"db_tt_worker_password", "worker_x25519.key"}
 
 // reservedFileSecrets are the startup secret files unlock delivers to the
 // database and to services other than the worker. The worker may not name them
@@ -406,6 +486,7 @@ var reservedFileSecrets = map[string]bool{
 	"db_tt_migrate_password": true,
 	"db_tt_web_password":     true,
 	"worker_x25519.key":      true,
+	"worker_x25519.key.next": true, // a key a rotation has staged but not yet promoted
 }
 
 // ReservedFileSecret reports the file name when ref is a file:///run/secrets
@@ -421,6 +502,9 @@ func ReservedFileSecret(ref SecretRef) (name string, reserved bool) {
 		return "", false
 	}
 	name = path.Base(p)
+	if HasKeychainFilePrefix(name) {
+		return name, true
+	}
 	// Host file systems (macOS) are case-insensitive, so DB_POSTGRES_PASSWORD
 	// in the store is the same file as db_postgres_password.
 	return name, reservedFileSecrets[strings.ToLower(name)]
@@ -689,10 +773,31 @@ func validBindAddr(s string) bool {
 
 func validSecretProvider(s string) bool {
 	switch s {
-	case "onepassword", "keychain", "aws-sm", "sealed", "file":
+	case "onepassword", "keychain", "sealed", "file":
 		return true
 	}
 	return false
+}
+
+// awsSMScheme starts a reference to AWS Secrets Manager, which is not supported.
+const awsSMScheme = "aws-sm://"
+
+// awsSMUnsupported is what an old config that still uses AWS Secrets Manager is
+// told. The provider was parked (design §4.7): ThreatTracker is a simple
+// container that runs anywhere, and the choices that remain need no cloud account.
+const awsSMUnsupported = "AWS Secrets Manager is not supported; use keychain, onepassword, sealed or file (see README, Secrets)"
+
+// secretFieldMessage is the fixed answer for a secret field that is not a
+// reference. It never embeds the value.
+const secretFieldMessage = "secret field must be a reference (op://, keychain://, sealed:v1: or file:///), not a plain value"
+
+// providerMessage explains an unusable secrets.provider. aws-sm gets its own
+// message, since a config written before it was removed names it.
+func providerMessage(provider string) string {
+	if provider == "aws-sm" {
+		return awsSMUnsupported
+	}
+	return fmt.Sprintf("provider must be one of keychain, onepassword, sealed, file, got %q", provider)
 }
 
 func validWebSearchProvider(s string) bool {

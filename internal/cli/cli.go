@@ -32,6 +32,7 @@ commands:
   config refs          list the secret references the configuration uses
   config set           set one setting in the configuration file, keeping the rest of the file as it is
   secret init          create the value sealing key if there is none
+  secret settle        finish or abandon an interrupted key rotation (make init does this first)
   secret seal          seal a value read from stdin and print it as sealed:v1:...
   secret rotate-key    rotate the value sealing key and re-seal every sealed value (run via "make rotate-key", which stops web)
   version              print the version
@@ -72,8 +73,9 @@ var commands = []command{
 	{"config env", "print the resolved environment settings", nil},
 	{"config refs", "list the secret references the configuration uses", nil},
 	{"config set", "set one non-secret setting (config set PATH VALUE [--file PATH]); VALUE is visible in the process list", nil},
-	{"secret", "seal secret values and manage the sealing key", []string{"init", "seal", "rotate-key"}},
+	{"secret", "seal secret values and manage the sealing key", []string{"init", "settle", "seal", "rotate-key"}},
 	{"secret init", "create the value sealing key if there is none (secret init [--file PATH])", nil},
+	{"secret settle", "finish or abandon an interrupted key rotation, creating no key (secret settle [--file PATH])", nil},
 	{"secret seal", "seal a value read from stdin and print it as sealed:v1:... (secret seal [--file PATH])", nil},
 	{"secret rotate-key", "rotate the value sealing key and re-seal every sealed value (secret rotate-key [--file PATH]); refused unless web is stopped: use `make rotate-key`", nil},
 	{"version", "print the version", nil},
@@ -162,7 +164,7 @@ func Run(args []string, version string, stdout, stderr io.Writer) int {
 		return runConfig(cmd.name, rest, stdout, stderr)
 	case "config set":
 		return runConfigSet(rest, stdout, stderr)
-	case "secret init", "secret seal", "secret rotate-key":
+	case "secret init", "secret settle", "secret seal", "secret rotate-key":
 		return runSecret(cmd.name, rest, os.Stdin, stdout, stderr)
 	case "migrate":
 		return runMigrate(logger, stdout, false)

@@ -28,21 +28,17 @@ auth:
 
 # ── Secrets ───────────────────────────────────────────────────────────────
 secrets:
-  provider: onepassword       # onepassword | keychain | aws-sm | sealed | file
+  provider: keychain          # keychain (macOS) | onepassword | sealed | file
   sealing_public_key: "x25519:BASE64…"   # written by `make init`; used to seal values
   onepassword:
     vault: ThreatTracker
     allow_write: false        # true lets the UI save pasted keys as new items
   keychain:
-    service_prefix: threattracker
-  aws_sm:
-    region: us-east-1
-    name_prefix: threattracker/
+    service_prefix: threattracker   # the Keychain service name for every item
   cache_ttl: 5m
   # Every secret field below accepts any of:
   #   op://ThreatTracker/Item/field
   #   keychain://threattracker/item-name
-  #   aws-sm://threattracker/item#json_key
   #   sealed:v1:BASE64…      (from the UI or `threattracker secret seal`)
   #   file:///run/secrets/name
 

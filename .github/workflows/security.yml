@@ -129,7 +129,7 @@ jobs:
             echo "::error::possible secret(s) found in the tracked files"
             echo "detector, file:line:"
             jq -r '"  \(.DetectorName)\t\((.SourceMetadata.Data.Filesystem.file // "?") | sub("^\\./"; "")):\(.SourceMetadata.Data.Filesystem.line // "?")"' "$results"
-            echo "Remove the value from the file. If it was real, rotate it and move it to 1Password or AWS Secrets Manager."
+            echo "Remove the value from the file. If it was real, rotate it and move it to 1Password or the macOS Keychain."
             exit 1
           fi
 

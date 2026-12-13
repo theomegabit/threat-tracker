@@ -14,13 +14,12 @@ import (
 //
 //	op://Vault/Item/field
 //	keychain://service/item
-//	aws-sm://prefix/item#json_key
 //	sealed:v1:BASE64…
 //	file:///run/secrets/name
 type SecretRef string
 
 // secretRefPattern matches the accepted secret reference prefixes, or empty.
-const secretRefPattern = `^(op://.*|keychain://.*|aws-sm://.*|sealed:v1:.*|file:///.*)?$` // #nosec G101 -- reference prefix pattern, not a credential
+const secretRefPattern = `^(op://.*|keychain://.*|sealed:v1:.*|file:///.*)?$` // #nosec G101 -- reference prefix pattern, not a credential
 
 var secretRefRe = regexp.MustCompile(secretRefPattern)
 
