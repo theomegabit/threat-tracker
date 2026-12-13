@@ -182,7 +182,7 @@ old_sums=$(cat "$scratch"/adopt/stage/* | sha256)
 cp "$repo_root/config/threattracker.example.yaml" "$scratch/adopt/config.yaml"
 env TT_SECRETS_PROVIDER=file TT_SECRETS_STORE="$scratch/adopt/store" TT_SECRETS_STAGE="$scratch/adopt/stage" TT_CONFIG="$scratch/adopt/config.yaml" \
   "$repo_root/scripts/init.sh" >"$scratch/init3.log" 2>&1
-if [ "$(cat "$scratch"/adopt/store/* | sha256)" = "$old_sums" ] && [ ! -e "$scratch/adopt/stage" ] && grep -q '0 created, 0 kept, 4 adopted' "$scratch/init3.log"; then
+if [ "$(cat "$scratch"/adopt/store/db_* | sha256)" = "$old_sums" ] && [ ! -e "$scratch/adopt/stage" ] && grep -q '0 created, 0 kept, 4 adopted' "$scratch/init3.log"; then
   pass 'init adopts an existing ./run/secrets instead of generating new passwords'; else fail 'init adopts an existing ./run/secrets instead of generating new passwords'; fi
 other_provider_rc=0
 env TT_SECRETS_PROVIDER=onepassword "$repo_root/scripts/init.sh" >/dev/null 2>"$scratch/init4.log" || other_provider_rc=$?
@@ -954,7 +954,7 @@ observed_owner_ok() { # service uid
 expect_files() {
   case $1 in
     web) echo 'db_tt_web_password' ;;
-    worker) echo 'db_tt_worker_password probe_secret' ;;
+    worker) echo 'db_tt_worker_password probe_secret worker_x25519.key' ;;
     migrate) echo 'db_tt_migrate_password' ;;
     postgres) echo 'db_postgres_password db_tt_migrate_password db_tt_web_password db_tt_worker_password' ;;
   esac | sorted_words

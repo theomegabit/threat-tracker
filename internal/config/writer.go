@@ -28,6 +28,54 @@ func Hash(data []byte) string {
 // matches baseHash, i.e. it changed since the caller loaded it.
 var ErrConflict = errors.New("config: file changed on disk since it was loaded")
 
+// MaintenanceError reports that Save committed the new configuration but a
+// follow-up step (pruning old history files) failed. The save itself stands:
+// Save returns the new hash together with this error, and a caller that sees it
+// must treat the configuration as written (see Committed).
+type MaintenanceError struct {
+	Err error
+}
+
+// Error describes the failed maintenance step.
+func (e *MaintenanceError) Error() string {
+	return "config: saved, but history maintenance failed: " + e.Err.Error()
+}
+
+// Unwrap returns the underlying error.
+func (e *MaintenanceError) Unwrap() error { return e.Err }
+
+// DurabilityError reports that Save replaced the configuration file but could
+// not confirm the replacement reached the disk (the directory could not be
+// opened or synced). The new file is in place, so the save is committed, but a
+// crash or power loss may bring the old file back: a caller that depends on the
+// new file surviving (a key rotation) must not discard what it would need to
+// recover from either outcome.
+type DurabilityError struct {
+	Err error
+}
+
+// Error describes the failed step.
+func (e *DurabilityError) Error() string {
+	return "config: saved, but the change could not be confirmed on disk: " + e.Err.Error()
+}
+
+// Unwrap returns the underlying error.
+func (e *DurabilityError) Unwrap() error { return e.Err }
+
+// NotDurable reports whether err says a committed save is not known to be on disk.
+func NotDurable(err error) bool {
+	var d *DurabilityError
+	return errors.As(err, &d)
+}
+
+// Committed reports whether a Save that returned err had already replaced the
+// configuration file: true for nil, for a *MaintenanceError and for a
+// *DurabilityError, false for every failure that left the file untouched.
+func Committed(err error) bool {
+	var maintenance *MaintenanceError
+	return err == nil || errors.As(err, &maintenance) || NotDurable(err)
+}
+
 // InvalidError reports that a configuration failed to parse or validate.
 // Error never includes secret values: the messages it joins are produced by
 // Validate (which redacts secret fields) and by the YAML parser (which does
@@ -109,7 +157,9 @@ func writerLock(path string) (*sync.Mutex, error) {
 // baseHash must equal Hash of the file as the caller last loaded it; if it
 // does not, Save returns ErrConflict and changes nothing. A previous version
 // of the file is copied into the history directory before the new one is
-// written. It returns the hash of the new file contents.
+// written. It returns the hash of the new file contents. Once the new file is in
+// place the save is committed: a later pruning failure comes back as a
+// *MaintenanceError alongside the new hash, never as a failed save.
 func (w *Writer) Save(newRaw []byte, baseHash string) (string, error) {
 	lock, err := writerLock(w.Path)
 	if err != nil {
@@ -144,18 +194,32 @@ func (w *Writer) Save(newRaw []byte, baseHash string) (string, error) {
 	}
 
 	var historyPath string
+	var durability error
 	if err := w.atomicWrite(newRaw, func() error {
-		if !exists {
-			return nil
+		if exists {
+			var archiveErr error
+			if historyPath, archiveErr = w.archive(current); archiveErr != nil {
+				return archiveErr
+			}
 		}
-		var archiveErr error
-		historyPath, archiveErr = w.archive(current)
-		return archiveErr
+		// Another process (the CLI beside the web server, say) may have saved
+		// since the check above, and the in-process lock cannot see it: look once
+		// more as late as possible, so a lost update needs a change inside the
+		// few microseconds between this read and the rename.
+		if latest, readErr := os.ReadFile(w.Path); (readErr != nil && exists) || Hash(latest) != baseHash {
+			return ErrConflict
+		}
+		return nil
 	}); err != nil {
-		if historyPath != "" {
-			_ = os.Remove(historyPath)
+		if !NotDurable(err) {
+			if historyPath != "" {
+				_ = os.Remove(historyPath)
+			}
+			return "", err
 		}
-		return "", err
+		// The file was replaced; only the directory sync failed. Carry on as a
+		// committed save and report it once the rest is done.
+		durability = err
 	}
 	var pruneErr error
 	if historyPath != "" {
@@ -166,7 +230,11 @@ func (w *Writer) Save(newRaw []byte, baseHash string) (string, error) {
 	if w.OnSaved != nil {
 		w.OnSaved(newHash, OriginUI)
 	}
-	return newHash, pruneErr
+	var maintenance error
+	if pruneErr != nil {
+		maintenance = &MaintenanceError{Err: pruneErr}
+	}
+	return newHash, errors.Join(durability, maintenance)
 }
 
 // historyDir resolves the history directory, applying the default.
@@ -306,13 +374,50 @@ func (w *Writer) atomicWrite(data []byte, beforeRename func() error) error {
 	if err := os.Rename(name, w.Path); err != nil {
 		return err
 	}
-	// #nosec G304 -- dir is the config file's own directory, opened only to
-	// fsync the rename.
-	if d, err := os.Open(dir); err == nil {
-		_ = d.Sync()
-		_ = d.Close()
+	// The rename is done: from here a failure is a durability problem, not a
+	// failed save. It is returned as such so the caller can tell.
+	if err := syncConfigDir(dir); err != nil {
+		return &DurabilityError{Err: err}
 	}
 	return nil
+}
+
+// SyncFile makes the configuration file at path, and the directory entry that
+// names it, durable. It is for a caller that must know the config on disk is the
+// one it is about to act on (a key rotation settling after an interrupted save)
+// without saving anything. It uses the same directory sync as Save.
+func SyncFile(path string) error {
+	// #nosec G304 G703 -- the operator's config file, opened only to fsync it
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	err = f.Sync()
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	return syncConfigDir(filepath.Dir(path))
+}
+
+// syncConfigDir makes the rename durable.
+func syncConfigDir(dir string) error {
+	if err := injectedDirSyncFailure(); err != nil {
+		return err
+	}
+	// #nosec G304 -- dir is the config file's own directory, opened only to
+	// fsync the rename.
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	err = d.Sync()
+	if cerr := d.Close(); err == nil {
+		err = cerr
+	}
+	return err
 }
 
 // step is one navigation step of a config path: either a mapping key or a
@@ -350,6 +455,27 @@ func parsePath(path string) ([]step, error) {
 		}
 	}
 	return steps, nil
+}
+
+// SetValueCreating is SetValue for a string value that also works when a parent
+// mapping is absent: it adds the shortest missing branch as one nested value, so
+// "secrets.provider" works on a file that has no secrets: block yet.
+func SetValueCreating(raw []byte, key, value string) ([]byte, error) {
+	edited, err := SetValue(raw, key, value)
+	if err == nil {
+		return edited, nil
+	}
+	parts := strings.Split(key, ".")
+	for cut := len(parts) - 1; cut >= 1; cut-- {
+		var nested any = value
+		for i := len(parts) - 1; i >= cut; i-- {
+			nested = map[string]any{parts[i]: nested}
+		}
+		if edited, retry := SetValue(raw, strings.Join(parts[:cut], "."), nested); retry == nil {
+			return edited, nil
+		}
+	}
+	return nil, err
 }
 
 // SetValue edits raw at path, preserving original bytes for single-line

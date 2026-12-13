@@ -126,6 +126,14 @@ fi
 
 cd "$repo_root"
 
+# An interrupted `make rotate-key` can leave the new sealing key beside the old
+# one. Delivering the old key would leave the worker unable to open the values
+# the config now holds, so stop and let init finish or abandon the rotation.
+if [ -e "$store_dir/$sealing_key_name.next" ] || [ -L "$store_dir/$sealing_key_name.next" ]; then
+  printf 'unlock: %s.next in %s is a sealing key left by an interrupted rotation; run "make init" to finish it, then retry\n' "$sealing_key_name" "$store_dir" >&2
+  exit 1
+fi
+
 if ! command -v docker >/dev/null 2>&1; then
   printf 'unlock: docker is not on PATH\n' >&2
   exit 1

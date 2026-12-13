@@ -2,9 +2,10 @@
 # ThreatTracker init: ask where secrets should live and create the startup
 # secrets for that choice (design §4.7).
 #
-# Only the `file` provider is implemented: it generates the database role
-# passwords into ./secrets (directory 0700, files 0600, git-ignored; nothing is
-# printed) and records `secrets.provider: file` in config/threattracker.yaml.
+# The `file` and `sealed` providers are implemented: they generate the database
+# role passwords and the worker's sealing keypair into ./secrets (directory
+# 0700, files 0600, git-ignored; nothing is printed), put the sealing public key
+# in the config, and record the provider in config/threattracker.yaml.
 # Running it again keeps what exists. The other providers print
 # "not implemented yet" and exit 2 until their cards land.
 #
@@ -78,6 +79,17 @@ tt() {
   fi
 }
 
+# One lock for everything that changes the secrets store or the key in the
+# config: the unlock, a key rotation and this init exclude each other (the same
+# ./run/.unlock.lock unlock.sh holds, a kernel flock dropped whenever the shell
+# ends). The CLI it starts is told the token so it does not wait on its parent.
+holds_lock=0
+lock_file=$(dirname -- "$stage_dir")/.unlock.lock
+lock_timeout=${TT_UNLOCK_TIMEOUT:-180}
+acquire_lock
+trap 'if [ "$holds_lock" -eq 1 ]; then release_lock; fi' EXIT
+export TT_UNLOCK_LOCK_FILE="$lock_file" TT_UNLOCK_LOCK_TOKEN="$lock_token"
+
 umask 077
 mkdir -p "$store_dir"
 chmod 0700 "$store_dir"
@@ -114,8 +126,17 @@ if [ ! -f "$config_file" ]; then
   cp "$repo_root/config/threattracker.example.yaml" "$config_file"
 fi
 chmod 0644 "$config_file"
-tt config set secrets.provider file --file "$config_file"
+tt config set secrets.provider "$provider_value" --file "$config_file"
+
+# The worker's X25519 sealing keypair: the private key goes to ./secrets
+# (mode 0600, never printed), the public key into the config. An existing key
+# is kept, and a rotation that was interrupted is finished or abandoned here.
+sealing=$(TT_SECRETS_STORE="$store_dir" tt secret init --file "$config_file") || {
+  printf 'init: could not set up the sealing key\n' >&2
+  exit 1
+}
 
 printf 'Startup secrets in ./secrets: %s created, %s kept, %s adopted from the old ./run/secrets.\n' \
   "$generated" "$kept" "$adopted"
-printf 'Config: secrets.provider is "file". Run "make up" next.\n'
+printf '%s\n' "$sealing"
+printf 'Config: secrets.provider is "%s". Run "make up" next.\n' "$provider_value"

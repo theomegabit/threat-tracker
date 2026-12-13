@@ -153,10 +153,13 @@ func FilePath(ref config.SecretRef) (p string, ok bool, err error) {
 	return p, true, nil
 }
 
-// Store holds resolved file:// secrets in memory.
+// Store holds resolved secrets in memory: file:// values, which are read once
+// when the worker is unlocked, and sealed:v1: values, which are opened again
+// whenever the config changes.
 type Store struct {
 	mu     sync.RWMutex
 	values map[config.SecretRef]string
+	sealed map[config.SecretRef]string
 }
 
 // Load reads every file:// reference in refs once. A reference that cannot be
@@ -185,11 +188,49 @@ func (s *Store) Load(refs []config.SecretRef) (loaded int, failed []config.Secre
 	return len(values), failed
 }
 
+// ResolveSealed opens every sealed:v1: reference in uses with the worker's
+// private key and replaces the sealed values held so far. A value that cannot be
+// opened is reported by its config path, never by its ciphertext, and the
+// previous plaintext for it is dropped. With no key nothing can be opened.
+func (s *Store) ResolveSealed(uses []config.RefUse, priv *Key) (opened int, failed []string) {
+	values := make(map[config.SecretRef]string)
+	var pub *Key
+	if priv != nil {
+		pub, _ = PublicFrom(priv)
+	}
+	for _, use := range uses {
+		if !IsSealed(string(use.Ref)) {
+			continue
+		}
+		if _, done := values[use.Ref]; done {
+			continue
+		}
+		if pub == nil {
+			failed = append(failed, use.Path)
+			continue
+		}
+		plain, err := Open(pub, priv, string(use.Ref))
+		if err != nil {
+			failed = append(failed, use.Path)
+			continue
+		}
+		values[use.Ref] = string(plain)
+		clear(plain)
+	}
+	s.mu.Lock()
+	s.sealed = values
+	s.mu.Unlock()
+	return len(values), failed
+}
+
 // Get returns the value loaded for ref.
 func (s *Store) Get(ref config.SecretRef) (string, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	v, ok := s.values[ref]
+	if v, ok := s.values[ref]; ok {
+		return v, true
+	}
+	v, ok := s.sealed[ref]
 	return v, ok
 }
 

@@ -398,11 +398,14 @@ func semanticIssues(c *Config) []Issue {
 // reservedFileSecrets are the startup secret files unlock delivers to the
 // database and to services other than the worker. The worker may not name them
 // in a file:// reference, or a config edit would copy another service's
-// password into its volume. Its own password is the one exception.
+// password into its volume. Its own password is the one exception. Its sealing
+// private key is reserved as well: a reference to it would hand the key to an
+// integration that uses the field as a credential.
 var reservedFileSecrets = map[string]bool{
 	"db_postgres_password":   true,
 	"db_tt_migrate_password": true,
 	"db_tt_web_password":     true,
+	"worker_x25519.key":      true,
 }
 
 // ReservedFileSecret reports the file name when ref is a file:///run/secrets

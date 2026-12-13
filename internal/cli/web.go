@@ -88,6 +88,7 @@ func runWeb(logger *slog.Logger) int {
 	}
 	writer := &config.Writer{Path: configFile}
 	configversions.Wire(watcher, writer, recorder)
+	installE2EHooks(writer, configFile)
 	watcherDone := make(chan struct{})
 	if err := watcher.Load(); err != nil {
 		logger.Error("configuration watcher could not load config", "error", err)
@@ -119,6 +120,7 @@ func runWeb(logger *slog.Logger) int {
 		}
 		return 1
 	}
+	authService.EnableSecretSealing(configFile, writer)
 	defer func() { stop(); <-authService.Done() }()
 	cleanupDone := make(chan struct{})
 	var cleanupOnce sync.Once

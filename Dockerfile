@@ -40,6 +40,9 @@ FROM golang:1.27-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d
 
 # Stamped into the binary via -ldflags -X main.version (see `threattracker version`).
 ARG VERSION=dev
+# Go build tags. Empty for every real image; only the sealed-values end-to-end
+# suite sets it (to "e2e") to compile in its digest logging.
+ARG GO_TAGS=
 
 WORKDIR /src
 
@@ -55,7 +58,7 @@ COPY . .
 # so a stale build cannot be picked up by mistake.
 COPY --from=web-build /src/web/dist ./web/dist
 
-RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/threattracker ./cmd/threattracker
+RUN CGO_ENABLED=0 go build -trimpath -tags "${GO_TAGS}" -ldflags "-s -w -X main.version=${VERSION}" -o /out/threattracker ./cmd/threattracker
 
 # ---------------------------------------------------------------------------
 # Stage 3: runtime. Only the binary is added to the distroless base.

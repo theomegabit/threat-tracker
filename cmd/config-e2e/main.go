@@ -129,7 +129,7 @@ func run(path string, poll time.Duration, input io.Reader, output io.Writer) err
 				if err == nil {
 					var hash string
 					hash, err = writer.Save(updated, config.Hash(raw))
-					if err == nil {
+					if config.Committed(err) {
 						writeJSON(output, encMu, response{Type: "result", Status: "ok", Hash: shortHash(hash)})
 						continue
 					}
