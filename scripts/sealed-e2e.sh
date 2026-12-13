@@ -395,7 +395,7 @@ stack_up=1
 if "${compose[@]}" build >"$scratch/start.log" 2>&1 && "$repo_root/scripts/unlock.sh" >"$scratch/unlock.log" 2>&1; then pass 'build and unlock the stack with sealed values in the config'; else fail 'build and unlock the stack with sealed values in the config'; show_log "$scratch/start.log" | tail -n 40; show_log "$scratch/unlock.log" | tail -n 40; exit 1; fi
 check 'worker is healthy (unlocked)' wait_healthy worker 60
 wait_healthy web 60 || true
-"${compose[@]}" logs --no-color web >"$scratch/web.start.log" 2>&1
+"${compose[@]}" logs --no-color web 2>&1 | redact >"$scratch/web.start.log"
 if grep -qF 'configuration directory is not writable' "$scratch/web.start.log"; then
   web_can_save=0
   printf 'NOTE web cannot write the config directory: checks that need a web save are skipped\n'
