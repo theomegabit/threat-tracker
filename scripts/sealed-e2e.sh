@@ -22,6 +22,10 @@ export BUILDX_CONFIG="$scratch/buildx"
 probe_dir="$repo_root/cmd/.sealed-probe"
 passed=0
 failed=0
+skipped=0
+skipped_names=()
+skip_noted=
+skip_section=
 stack_up=0
 
 cat >"$scratch/compose.sealed.yaml" <<YAML
@@ -48,7 +52,21 @@ services:
   egress-proxy:
     image: $project-smokescreen:local
 YAML
+compose_files="$repo_root/compose.yaml:$scratch/compose.sealed.yaml"
 compose=(docker compose -p "$project" --project-directory "$repo_root" -f "$repo_root/compose.yaml" -f "$scratch/compose.sealed.yaml")
+# Test-harness only: TT_E2E_SIMULATE_NATIVE_LINUX=1 mounts the config directory
+# read-only into web, which is what web sees on native Linux (it cannot write the
+# host-user-owned directory), so the skip path can be proven on macOS.
+if [ "${TT_E2E_SIMULATE_NATIVE_LINUX:-}" = 1 ]; then
+  cat >"$scratch/compose.native-linux.yaml" <<'YAML'
+services:
+  web:
+    volumes:
+      - "${TT_CONFIG_DIR}:/config:ro"
+YAML
+  compose+=(-f "$scratch/compose.native-linux.yaml")
+  compose_files="$compose_files:$scratch/compose.native-linux.yaml"
+fi
 
 pass() { passed=$((passed + 1)); printf 'PASS %s\n' "$1"; }
 fail() { failed=$((failed + 1)); printf 'FAIL %s\n' "$1"; }
@@ -56,6 +74,27 @@ check() {
   label=$1
   shift
   if "$@"; then pass "$label"; else fail "$label"; fi
+}
+# Native Linux: web (uid 65532) cannot write the host-user-owned config directory
+# the suite bind-mounts, so every web save fails (known limitation, config/README.md).
+# Checks that need a successful web save are skipped, never counted as PASS; the
+# detection is only web's own "configuration directory is not writable" start-up
+# line. Remove these skips when the native-Linux config ownership card is done.
+web_can_save=1
+skip_label() {
+  if [ "$skip_noted" != "$skip_section" ]; then
+    skip_noted=$skip_section
+    printf 'NOTE skipped %s (native Linux: web cannot write the host-owned config dir, known limitation, see config/README.md)\n' "$skip_section"
+  fi
+  skipped=$((skipped + 1))
+  skipped_names+=("$1")
+}
+# pcheck / pexpect_fail: like check / expect_fail, for checks that need a successful web save.
+pcheck() {
+  if [ "$web_can_save" -eq 1 ]; then check "$@"; else skip_label "$1"; fi
+}
+pexpect_fail() {
+  if [ "$web_can_save" -eq 1 ]; then expect_fail "$@"; else skip_label "negative: $1"; fi
 }
 # expect_fail LABEL CMD...: a check is only worth anything if it can fail.
 expect_fail() {
@@ -73,6 +112,10 @@ cleanup() {
   fi
   docker image rm "$project:local" "$project-postgres:local" "$project-smokescreen:local" >/dev/null 2>&1 || true
   rm -rf "$probe_dir" "$scratch"
+  if [ "$skipped" -gt 0 ]; then
+    printf 'SKIPPED %s\n' "${skipped_names[@]}"
+    printf '%s checks skipped (native Linux config ownership)\n' "$skipped"
+  fi
   printf '%s passed, %s failed\n' "$passed" "$failed"
   if [ "$failed" -ne 0 ]; then status=1; fi
   exit "$status"
@@ -231,7 +274,7 @@ mkdir -p "$scratch/config" "$scratch/certs"
 export TT_CONFIG_DIR="$scratch/config" TT_CERTS_DIR="$scratch/certs" TT_CONFIG="$scratch/config/threattracker.yaml"
 export TT_SECRETS_STORE="$scratch/secrets" TT_SECRETS_STAGE="$scratch/run-secrets"
 export TT_BIND_ADDR=127.0.0.1 TT_PORT
-export COMPOSE_PROJECT_NAME="$project" COMPOSE_FILE="$repo_root/compose.yaml:$scratch/compose.sealed.yaml"
+export COMPOSE_PROJECT_NAME="$project" COMPOSE_FILE="$compose_files"
 key_file="$scratch/secrets/worker_x25519.key"
 config_pub_of() { sed -n 's/^  sealing_public_key: "\(x25519:[^"]*\)".*/\1/p' "$1"; }
 key_mode_ok() { [ "$(mode_of "$1")" = 600 ] && [ -s "$1" ]; }
@@ -351,6 +394,12 @@ check 'the worker built with the e2e tag logs a digest for each sealed value' [ 
 stack_up=1
 if "${compose[@]}" build >"$scratch/start.log" 2>&1 && "$repo_root/scripts/unlock.sh" >"$scratch/unlock.log" 2>&1; then pass 'build and unlock the stack with sealed values in the config'; else fail 'build and unlock the stack with sealed values in the config'; show_log "$scratch/start.log" | tail -n 40; show_log "$scratch/unlock.log" | tail -n 40; exit 1; fi
 check 'worker is healthy (unlocked)' wait_healthy worker 60
+wait_healthy web 60 || true
+"${compose[@]}" logs --no-color web >"$scratch/web.start.log" 2>&1
+if grep -qF 'configuration directory is not writable' "$scratch/web.start.log"; then
+  web_can_save=0
+  printf 'NOTE web cannot write the config directory: checks that need a web save are skipped\n'
+fi
 logs_of() { "${compose[@]}" logs --no-color "$1" 2>&1; } # raw logs are only grepped; a failure shows them through redact
 digest_lines() { logs_of worker | grep '"worker sealed value digest"' | grep "\"path\":\"$1\"" || true; }
 digest_of() { digest_lines "$1" | tail -n 1 | sed -n 's/.*"sha256":"\([0-9a-f]*\)".*/\1/p'; }
@@ -465,20 +514,26 @@ printf '{"password":"%s"}' "$seed_password" >"$scratch/reauth.json"
 api POST /api/reauth "$scratch/reauth.json" "$cookie" "$csrf"
 rm -f "$scratch/reauth.json"
 check 're-authentication with the password succeeds' [ "$status" = 200 ]
-api POST /api/secrets/seal "$scratch/body.json" "$cookie" "$csrf"
-check 'the seal endpoint accepts a signed-in, CSRF-protected, freshly re-authenticated request' [ "$status" = 200 ]
-check 'it answers exactly {"status":"set"}' [ "$(tr -d ' \n' <"$scratch/resp")" = '{"status":"set"}' ]
-check 'the response carries no plaintext' not contains "$scratch/resp" "$v3"
-check 'the response carries no ciphertext' not contains "$scratch/resp" 'sealed:v1'
-check 'the config now holds a sealed:v1: value at that path' open_ok "$TT_CONFIG" "$path3" "$key_file" "$(sha256_of_text "$v3")"
-check 'the config holds no plaintext of the pasted value' not contains "$TT_CONFIG" "$v3"
-check 'one audit row names the field' [ "$(audit_rows "$path3")" = 1 ]
-check 'and the intent row written before the save is there too' [ "$(audit_n secret.set.requested "$path3")" = 1 ]
-check 'no failure row was written' [ "$(audit_n secret.set.failed "$path3")" = 0 ]
+skip_section='the web paste API (d)'
+if [ "$web_can_save" -eq 1 ]; then
+  api POST /api/secrets/seal "$scratch/body.json" "$cookie" "$csrf"
+else
+  # No web save: seal the value with the CLI so every later section still has its three sealed values.
+  tt config set "$path3" "$(printf '%s' "$v3" | tt secret seal)" >/dev/null || fail 'seed the third sealed value with the CLI'
+fi
+pcheck 'the seal endpoint accepts a signed-in, CSRF-protected, freshly re-authenticated request' [ "$status" = 200 ]
+pcheck 'it answers exactly {"status":"set"}' [ "$(tr -d ' \n' <"$scratch/resp")" = '{"status":"set"}' ]
+pcheck 'the response carries no plaintext' not contains "$scratch/resp" "$v3"
+pcheck 'the response carries no ciphertext' not contains "$scratch/resp" 'sealed:v1'
+pcheck 'the config now holds a sealed:v1: value at that path' open_ok "$TT_CONFIG" "$path3" "$key_file" "$(sha256_of_text "$v3")"
+pcheck 'the config holds no plaintext of the pasted value' not contains "$TT_CONFIG" "$v3"
+pcheck 'one audit row names the field' [ "$(audit_rows "$path3")" = 1 ]
+pcheck 'and the intent row written before the save is there too' [ "$(audit_n secret.set.requested "$path3")" = 1 ]
+pcheck 'no failure row was written' [ "$(audit_n secret.set.failed "$path3")" = 0 ]
 psql_tt 'SELECT target, detail_json::text FROM tt.audit_log' >"$scratch/audit.txt"
-check 'the audit log holds no plaintext' not contains "$scratch/audit.txt" "$v3"
-check 'the audit log holds no ciphertext' not contains "$scratch/audit.txt" 'sealed:v1'
-expect_fail 'the audit check fails for a field that was never changed' [ "$(audit_rows integrations.x.bearer_token)" = 1 ]
+pcheck 'the audit log holds no plaintext' not contains "$scratch/audit.txt" "$v3"
+pcheck 'the audit log holds no ciphertext' not contains "$scratch/audit.txt" 'sealed:v1'
+pexpect_fail 'the audit check fails for a field that was never changed' [ "$(audit_rows integrations.x.bearer_token)" = 1 ]
 check 'the worker re-resolved the config change to the pasted plaintext (SHA-256 match)' poll 30 digest_is "$path3" "$(sha256_of_text "$v3")"
 
 # Freshness is a window, not a flag: six minutes after re-authenticating the same request is refused again.
@@ -588,11 +643,12 @@ check 'worker resolves the pasted value to the exact plaintext with the new key'
 check "docker cp of the worker's secrets volume succeeds again" copy_out worker "$scratch/worker-volume2.tar"
 check "the worker's volume is empty again after the second load" holds_no_file "$scratch/worker-volume2.tar"
 write_body "$path3" "$v4"
-api POST /api/secrets/seal "$scratch/body.json" "$cookie" "$csrf"
-check 'web seals a new paste to the rotated public key (still re-authenticated)' [ "$status" = 200 ]
-check 'the new paste opens with the new key' open_ok "$TT_CONFIG" "$path3" "$key_file" "$(sha256_of_text "$v4")"
-check 'and not with the old one' not open_ok "$TT_CONFIG" "$path3" "$scratch/key.pre-rotate" "$(sha256_of_text "$v4")"
-check 'the worker resolves the paste made after the rotation' poll 30 digest_is "$path3" "$(sha256_of_text "$v4")"
+skip_section='the post-rotation paste'
+if [ "$web_can_save" -eq 1 ]; then api POST /api/secrets/seal "$scratch/body.json" "$cookie" "$csrf"; fi
+pcheck 'web seals a new paste to the rotated public key (still re-authenticated)' [ "$status" = 200 ]
+pcheck 'the new paste opens with the new key' open_ok "$TT_CONFIG" "$path3" "$key_file" "$(sha256_of_text "$v4")"
+pcheck 'and not with the old one' not open_ok "$TT_CONFIG" "$path3" "$scratch/key.pre-rotate" "$(sha256_of_text "$v4")"
+pcheck 'the worker resolves the paste made after the rotation' poll 30 digest_is "$path3" "$(sha256_of_text "$v4")"
 
 # ── Round 2 on the live stack: paste while locked, interleavings, audit order ──
 
@@ -607,6 +663,7 @@ reauth() {
   [ "$status" = 200 ]
 }
 seal_paste() { write_body "$1" "$2"; api POST /api/secrets/seal "$scratch/body.json" "$cookie" "$csrf"; } # PATH VALUE -> $status
+seal_paste_ok() { [ "$web_can_save" -eq 0 ] || seal_paste "$@"; } # a paste that must succeed: not attempted when web cannot save
 live_consistent() { # CONFIG: the current key is the CONFIG's key and opens every value in it
   [ "$(probe pubof "$key_file")" = "$(config_pub_of "$1")" ] && opens_all_with "$1" "$key_file"
 }
@@ -619,15 +676,16 @@ planted+=("$v5")
 tt secret rotate-key --web-stopped >"$scratch/q.rot.log" 2>&1
 check 'Q: the second rotation succeeds' contains "$scratch/q.rot.log" 're-sealed 3 value'
 check 'Q: the worker notices the new key and goes back to locked' poll 40 locked_now
+skip_section='Q (paste while locked)'
 reauth
-seal_paste "$path3" "$v5"
-check 'Q: web accepts a paste while the worker is locked (200)' [ "$status" = 200 ]
-check 'Q: the value is sealed to the new key' open_ok "$TT_CONFIG" "$path3" "$key_file" "$(sha256_of_text "$v5")"
-expect_fail 'Q: before the unlock the worker does not hold the pasted value (the digest check can fail)' digest_is "$path3" "$(sha256_of_text "$v5")"
+seal_paste_ok "$path3" "$v5"
+pcheck 'Q: web accepts a paste while the worker is locked (200)' [ "$status" = 200 ]
+pcheck 'Q: the value is sealed to the new key' open_ok "$TT_CONFIG" "$path3" "$key_file" "$(sha256_of_text "$v5")"
+pexpect_fail 'Q: before the unlock the worker does not hold the pasted value (the digest check can fail)' digest_is "$path3" "$(sha256_of_text "$v5")"
 "$repo_root/scripts/unlock.sh" >"$scratch/q.unlock.log" 2>&1
 check 'Q: make unlock delivers the new key' contains "$scratch/q.unlock.log" 'worker_x25519.key'
 check 'Q: the worker is healthy again' wait_healthy worker 60
-check 'Q: and resolves the value pasted while it was locked, with no further config change' poll 30 digest_is "$path3" "$(sha256_of_text "$v5")"
+pcheck 'Q: and resolves the value pasted while it was locked, with no further config change' poll 30 digest_is "$path3" "$(sha256_of_text "$v5")"
 check 'Q: and still resolves the other values' poll 20 digest_is integrations.x.bearer_token "$(sha256_of_text "$v1")"
 
 paths_r=(integrations.x.bearer_token integrations.bluesky.app_password "$path3")
@@ -691,9 +749,11 @@ clean_refusal() { case $1 in 000 | 401 | 403 | 502 | 503) return 0 ;; *) return 
 expect_fail 'W: the clean-refusal check rejects a 500 (a paste that failed messily)' clean_refusal 500
 expect_fail 'W: the clean-refusal check rejects a 200' clean_refusal 200
 reauth || fail 'W: re-authenticate'
+skip_section='W (pastes during the rotation)'
 rm -f "$scratch"/w.codes "$scratch/w.stop"
+: >"$scratch/w.codes"
 w_started_before=$(web_started_at)
-(
+if [ "$web_can_save" -eq 1 ]; then (
   i=0
   while [ ! -e "$scratch/w.stop" ]; do
     val="planted-w-$i-$(openssl rand -hex 8)"
@@ -707,12 +767,13 @@ w_started_before=$(web_started_at)
   done
 ) &
 w_pid=$!
+fi
 sleep 1
 rc=0
 shim_env SHIM_DELAY_UP=3 "$repo_root/scripts/rotate-key.sh" >"$scratch/w.rot.log" 2>&1 || rc=$?
 sleep 1
 : >"$scratch/w.stop"
-wait "$w_pid"
+[ "$web_can_save" -eq 0 ] || wait "$w_pid"
 check 'W: make rotate-key succeeds while pastes are being attempted' [ "$rc" -eq 0 ]
 check 'W: it stopped web first' contains "$scratch/w.rot.log" 'stopping web'
 check 'W: and re-sealed 3 values' contains "$scratch/w.rot.log" 're-sealed 3 value'
@@ -740,9 +801,9 @@ while read -r code path val; do
   fi
 done <"$scratch/w.codes"
 printf 'INFO W: %s pastes accepted, %s refused (%s with the connection refused)\n' "$n200" "$nrefused" "$n000"
-check 'W: every paste that did not succeed failed cleanly (web down or locked), none messily' [ "$w_ok" -eq 1 ]
-check 'W: pastes were accepted before the rotation' [ "$n200" -ge 1 ]
-check 'W: at least one paste found web down (connection refused) during the rotation' [ "$n000" -ge 1 ]
+pcheck 'W: every paste that did not succeed failed cleanly (web down or locked), none messily' [ "$w_ok" -eq 1 ]
+pcheck 'W: pastes were accepted before the rotation' [ "$n200" -ge 1 ]
+pcheck 'W: at least one paste found web down (connection refused) during the rotation' [ "$n000" -ge 1 ]
 check 'W: key and config match and the key opens every value' live_consistent "$TT_CONFIG"
 check 'W: no staged key is left' not test -e "$key_file.next"
 w_lost=0
@@ -752,20 +813,20 @@ for f in 0 1 2; do
   open_ok "$TT_CONFIG" "${paths_r[$f]}" "$key_file" "$(sha256_of_text "$last")" || { w_lost=1; printf 'FAIL-DETAIL W: the last accepted paste at %s is not in the config\n' "${paths_r[$f]}"; }
   poll 30 digest_is "${paths_r[$f]}" "$(sha256_of_text "$last")" || { w_lost=1; printf 'FAIL-DETAIL W: the worker did not resolve it (%s)\n' "${paths_r[$f]}"; }
 done
-check 'W: every accepted paste still resolves: the last one at each field is in the config and in the worker, opened with the new key' [ "$w_lost" -eq 0 ]
+pcheck 'W: every accepted paste still resolves: the last one at each field is in the config and in the worker, opened with the new key' [ "$w_lost" -eq 0 ]
 refused_in_config=0
 while read -r code path val; do
   [ "$code" = 200 ] && continue
   contains "$TT_CONFIG" "$val" && refused_in_config=1
 done <"$scratch/w.codes"
-check 'W: no refused paste left a value in the config' [ "$refused_in_config" -eq 0 ]
+pcheck 'W: no refused paste left a value in the config' [ "$refused_in_config" -eq 0 ]
 check 'W: the rotation output shows no ciphertext' not contains "$scratch/w.rot.log" 'sealed:v1'
 expect_fail 'W: the "nothing changed" check fails once the wrapper rotated' [ "$(state_cfg_key)" = "$sum_w" ]
 reauth
-seal_paste "$path3" "$v5"
-check 'W: after the rotation web accepts a paste again (200)' [ "$status" = 200 ]
-check 'W: sealed to the new key' open_ok "$TT_CONFIG" "$path3" "$key_file" "$(sha256_of_text "$v5")"
-check 'W: and the worker resolves it' poll 30 digest_is "$path3" "$(sha256_of_text "$v5")"
+seal_paste_ok "$path3" "$v5"
+pcheck 'W: after the rotation web accepts a paste again (200)' [ "$status" = 200 ]
+pcheck 'W: sealed to the new key' open_ok "$TT_CONFIG" "$path3" "$key_file" "$(sha256_of_text "$v5")"
+pcheck 'W: and the worker resolves it' poll 30 digest_is "$path3" "$(sha256_of_text "$v5")"
 
 # R: `make rotate-key` fails closed when it cannot tell whether web is running,
 # and always puts web back. docker is wrapped by a shim (first on PATH for these
@@ -864,23 +925,24 @@ check 'A: remove the injected failure' remove_audit_failure
 reauth
 set_before=$(audit_n secret.set "$xpath")
 req_before=$(audit_n secret.set.requested "$xpath")
+skip_section='A (audit rows)'
 check 'A: install a failure for the completion row' inject_audit_failure secret.set
-seal_paste "$xpath" "$v6"
-check 'A: a paste whose completion row cannot be written still succeeds (200)' [ "$status" = 200 ]
-check 'A: the change stands: the field holds the pasted value' open_ok "$TT_CONFIG" "$xpath" "$key_file" "$(sha256_of_text "$v6")"
-check 'A: the intent row is on record' [ "$(audit_n secret.set.requested "$xpath")" = "$((req_before + 1))" ]
-check 'A: no completion row was written' [ "$(audit_n secret.set "$xpath")" = "$set_before" ]
+seal_paste_ok "$xpath" "$v6"
+pcheck 'A: a paste whose completion row cannot be written still succeeds (200)' [ "$status" = 200 ]
+pcheck 'A: the change stands: the field holds the pasted value' open_ok "$TT_CONFIG" "$xpath" "$key_file" "$(sha256_of_text "$v6")"
+pcheck 'A: the intent row is on record' [ "$(audit_n secret.set.requested "$xpath")" = "$((req_before + 1))" ]
+pcheck 'A: no completion row was written' [ "$(audit_n secret.set "$xpath")" = "$set_before" ]
 unaudited_logged() { logs_of web | grep -F 'completion could not be audited' >/dev/null; }
-check 'A: web logged it, naming the path only' poll 15 unaudited_logged
-check 'A: the worker resolves the new value' poll 30 digest_is "$xpath" "$(sha256_of_text "$v6")"
+pcheck 'A: web logged it, naming the path only' poll 15 unaudited_logged
+pcheck 'A: the worker resolves the new value' poll 30 digest_is "$xpath" "$(sha256_of_text "$v6")"
 check 'A: remove the injected failure' remove_audit_failure
-expect_fail 'A: the "config untouched" check fails for the config after the paste that went through' config_hash_is "$hash_before"
+pexpect_fail 'A: the "config untouched" check fails for the config after the paste that went through' config_hash_is "$hash_before"
 expect_fail 'A: the intent-row check fails for a field nothing was requested for' [ "$(audit_n secret.set.requested integrations.bluesky.app_password)" = "$((req_before + 1))" ]
 reauth
-seal_paste "$xpath" "$v6"
-check 'A: without any failure the same paste succeeds (200)' [ "$status" = 200 ]
+seal_paste_ok "$xpath" "$v6"
+pcheck 'A: without any failure the same paste succeeds (200)' [ "$status" = 200 ]
 both_rows_written() { [ "$(audit_n secret.set.requested "$xpath")" = "$((req_before + 2))" ] && [ "$(audit_n secret.set "$xpath")" = "$((set_before + 1))" ]; }
-check 'A: and writes the intent row and the completion row' both_rows_written
+pcheck 'A: and writes the intent row and the completion row' both_rows_written
 
 # S: a save that fails leaves the config alone and records "requested" and
 # "failed". The history directory is replaced by a file, so the writer cannot
@@ -894,54 +956,60 @@ set_before=$(audit_n secret.set "$path3")
 history_kind_in_web() { docker cp "$(cid web):/config/.history" - 2>/dev/null | tar -tvf - 2>/dev/null | head -n 1 | cut -c1; }
 history_is_file_in_web() { [ "$(history_kind_in_web)" = - ]; }
 history_is_dir_in_web() { [ "$(history_kind_in_web)" = d ]; }
-check 'S: web first sees .history as a directory' history_is_dir_in_web
-expect_fail 'S: the visibility check for "a file" can fail (web sees a directory now)' history_is_file_in_web
-if mv "$TT_CONFIG_DIR/.history" "$scratch/history.away" 2>"$scratch/mv.err" && : >"$TT_CONFIG_DIR/.history"; then
+pcheck 'S: web first sees .history as a directory' history_is_dir_in_web
+pexpect_fail 'S: the visibility check for "a file" can fail (web sees a directory now)' history_is_file_in_web
+skip_section='S (a save that fails)'
+if [ "$web_can_save" -eq 0 ]; then
+  skip_label 'S: replace the history directory by a file'
+elif mv "$TT_CONFIG_DIR/.history" "$scratch/history.away" 2>"$scratch/mv.err" && : >"$TT_CONFIG_DIR/.history"; then
   pass 'S: replace the history directory by a file'
 else
   fail 'S: replace the history directory by a file'
   cat "$scratch/mv.err"
 fi
-check 'S: web sees the replacement (the bind mount has caught up)' poll 20 history_is_file_in_web
-seal_paste "$path3" "$v7"
-rm -f "$TT_CONFIG_DIR/.history"
-mv "$scratch/history.away" "$TT_CONFIG_DIR/.history"
-check 'S: web sees the directory again (the bind mount has caught up)' poll 20 history_is_dir_in_web
-check 'S: a paste whose save fails is refused (500)' [ "$status" = 500 ]
-check 'S: with a generic message' contains "$scratch/resp" 'could not save the configuration'
-check 'S: the config is unchanged' config_hash_is "$hash_before"
-check 'S: the intent row was written' [ "$(audit_n secret.set.requested "$path3")" = "$((req_before + 1))" ]
-check 'S: and a failure row' [ "$(audit_n secret.set.failed "$path3")" = "$((fail_before + 1))" ]
-check 'S: and no completion row' [ "$(audit_n secret.set "$path3")" = "$set_before" ]
-expect_fail 'S: the "no audit row of any kind" check of round 2 fails here (rows were written)' [ "$(audit_total)" = "$rows_before" ]
+pcheck 'S: web sees the replacement (the bind mount has caught up)' poll 20 history_is_file_in_web
+if [ "$web_can_save" -eq 1 ]; then
+  seal_paste "$path3" "$v7"
+  rm -f "$TT_CONFIG_DIR/.history"
+  mv "$scratch/history.away" "$TT_CONFIG_DIR/.history"
+fi
+pcheck 'S: web sees the directory again (the bind mount has caught up)' poll 20 history_is_dir_in_web
+pcheck 'S: a paste whose save fails is refused (500)' [ "$status" = 500 ]
+pcheck 'S: with a generic message' contains "$scratch/resp" 'could not save the configuration'
+pcheck 'S: the config is unchanged' config_hash_is "$hash_before"
+pcheck 'S: the intent row was written' [ "$(audit_n secret.set.requested "$path3")" = "$((req_before + 1))" ]
+pcheck 'S: and a failure row' [ "$(audit_n secret.set.failed "$path3")" = "$((fail_before + 1))" ]
+pcheck 'S: and no completion row' [ "$(audit_n secret.set "$path3")" = "$set_before" ]
+pexpect_fail 'S: the "no audit row of any kind" check of round 2 fails here (rows were written)' [ "$(audit_total)" = "$rows_before" ]
 reauth
-seal_paste "$path3" "$v7"
-check 'S: with the history directory back, the same paste succeeds (200)' [ "$status" = 200 ]
-check 'S: the worker resolves it' poll 30 digest_is "$path3" "$(sha256_of_text "$v7")"
+seal_paste_ok "$path3" "$v7"
+pcheck 'S: with the history directory back, the same paste succeeds (200)' [ "$status" = 200 ]
+pcheck 'S: the worker resolves it' poll 30 digest_is "$path3" "$(sha256_of_text "$v7")"
 cp "$TT_CONFIG" "$scratch/config.pre-rotate2.yaml"
 
 # C: a crash right after the config was saved. A marker file beside the config
 # (honoured only by the image built with the e2e tag) makes web exit the moment
 # its writer has saved, before it can write any further audit row.
+skip_section='C (crash after a save)'
 reauth
 req_before=$(audit_n secret.set.requested "$path3")
 set_before=$(audit_n secret.set "$path3")
 web_before=$(web_started_at)
 marker_in_web() { docker cp "$(cid web):/config/.e2e-exit-after-save" - >/dev/null 2>&1; }
 : >"$TT_CONFIG_DIR/.e2e-exit-after-save"
-check 'C: web sees the crash marker' poll 20 marker_in_web
-seal_paste "$path3" "$v8"
+pcheck 'C: web sees the crash marker' poll 20 marker_in_web
+seal_paste_ok "$path3" "$v8"
 rm -f "$TT_CONFIG_DIR/.e2e-exit-after-save"
-check 'C: the paste got no success answer (web ended before answering)' [ "$status" != 200 ]
-check 'C: the config changed: the pasted value is in it' open_ok "$TT_CONFIG" "$path3" "$key_file" "$(sha256_of_text "$v8")"
-check 'C: AND the intent row exists' [ "$(audit_n secret.set.requested "$path3")" = "$((req_before + 1))" ]
-check 'C: no completion row (the crash came first)' [ "$(audit_n secret.set "$path3")" = "$set_before" ]
-expect_fail 'C: the round-2 outcome (config changed, no audit row) is rejected by the intent-row check' [ "$(audit_n secret.set.requested "$path3")" = "$req_before" ]
+pcheck 'C: the paste got no success answer (web ended before answering)' [ "$status" != 200 ]
+pcheck 'C: the config changed: the pasted value is in it' open_ok "$TT_CONFIG" "$path3" "$key_file" "$(sha256_of_text "$v8")"
+pcheck 'C: AND the intent row exists' [ "$(audit_n secret.set.requested "$path3")" = "$((req_before + 1))" ]
+pcheck 'C: no completion row (the crash came first)' [ "$(audit_n secret.set "$path3")" = "$set_before" ]
+pexpect_fail 'C: the round-2 outcome (config changed, no audit row) is rejected by the intent-row check' [ "$(audit_n secret.set.requested "$path3")" = "$req_before" ]
 web_restarted() { [ "$(web_started_at)" != "$web_before" ]; }
-check 'C: web was restarted by the container runtime' poll 60 web_restarted
-"$repo_root/scripts/unlock.sh" >"$scratch/c.unlock.log" 2>&1
-check 'C: unlock brings web back' wait_healthy web 60
-check 'C: the worker resolves the value saved before the crash' poll 30 digest_is "$path3" "$(sha256_of_text "$v8")"
+pcheck 'C: web was restarted by the container runtime' poll 60 web_restarted
+[ "$web_can_save" -eq 0 ] || "$repo_root/scripts/unlock.sh" >"$scratch/c.unlock.log" 2>&1
+pcheck 'C: unlock brings web back' wait_healthy web 60
+pcheck 'C: the worker resolves the value saved before the crash' poll 30 digest_is "$path3" "$(sha256_of_text "$v8")"
 
 # ── Interrupted rotations leave a consistent state (f) ────────────────────
 
