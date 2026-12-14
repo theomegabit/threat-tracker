@@ -103,7 +103,7 @@ web, worker, proxy, postgres, migrate, project, config, secrets, certs = sys.arg
 expected = {
   "web": (web, {"/config": (config, "rw"), "/certs": (certs, "ro"), "/run/secrets": ("volume", "rw")}, {"frontend", "backend"}, "unless-stopped"),
   "worker": (worker, {"/config": (config, "ro"), "/run/secrets": ("volume", "rw")}, {"backend", "egress"}, "unless-stopped"),
-  "egress-proxy": (proxy, {}, {"egress", "internet"}, "unless-stopped"),
+  "egress-proxy": (proxy, {"/config": (config, "ro")}, {"egress", "internet"}, "unless-stopped"),
   "postgres": (postgres, {"/var/lib/postgresql/data": ("volume", "rw"), "/run/secrets": ("volume", "rw")}, {"backend"}, "unless-stopped"),
   "migrate": (migrate, {"/run/secrets": ("volume", "rw")}, {"backend"}, "no"),
 }

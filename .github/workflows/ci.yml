@@ -197,11 +197,55 @@ jobs:
       - name: Sealed values end-to-end
         run: make sealed-e2e
 
+  egress-e2e:
+    name: egress-e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          # No go.sum until the module gains dependencies (see lint job).
+          cache: false
+
+      # Record what the suite ran on.
+      - name: Record Docker and host tools
+        run: |
+          docker version --format 'docker {{.Client.Version}} / engine {{.Server.Version}}'
+          docker compose version
+          docker buildx version
+          docker info --format '{{.OSType}} {{.Architecture}} {{json .SecurityOptions}}'
+          python3 --version
+
+      # web/dist is git-ignored and embedded via go:embed.
+      - name: Build web assets
+        run: make web
+
+      # The suite needs no real internet: fixtures stand in for a public feed
+      # and for private hosts. It prints which check failed, never a secret
+      # value; every log it shows goes through a redactor.
+      - name: Egress proxy end-to-end
+        run: make egress-e2e
+
   image:
     name: image
     needs:
       - lint
       - build
+      - egress-e2e
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
