@@ -35,7 +35,9 @@ type keychainAnswer struct {
 	Command   string `json:"command"`
 	Then      string `json:"then"`
 	Fallback  string `json:"fallback"`
-	Status    string `json:"status,omitempty"`
+	// ValueFormat is set for a source's key: what to type at the prompt.
+	ValueFormat string `json:"value_format,omitempty"`
+	Status      string `json:"status,omitempty"`
 }
 
 // keychainFor builds the answer for a secret field. It answers the request
@@ -76,6 +78,13 @@ func (q *request) keychainFor(path string) (answer keychainAnswer, raw []byte, o
 		Command:   command,
 		Then:      "make unlock",
 		Fallback:  "POST /api/secrets/seal keeps the value encrypted in the config file instead",
+	}
+	if origin, isSource, err := sourceSecretOrigin(cfg, path); isSource {
+		if err != nil {
+			jsonError(q.w, 409, "set a valid url on the source before storing its key")
+			return keychainAnswer{}, nil, false
+		}
+		answer.ValueFormat = origin + " <your key>"
 	}
 	return answer, raw, true
 }

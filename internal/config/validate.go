@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/url"
 	"path"
 	"regexp"
 	"strconv"
@@ -14,6 +15,8 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/santhosh-tekuri/jsonschema/v6/kind"
 	"gopkg.in/yaml.v3"
+
+	"github.com/theomegabit/threat-tracker/internal/jsonpath"
 )
 
 // Issue is one validation problem: its YAML path, the line number when it is
@@ -544,8 +547,99 @@ func sourceIssues(sources []Source) []Issue {
 				Message: fmt.Sprintf("source of type %q requires a non-empty url", s.Type),
 			})
 		}
+		issues = append(issues, sourceDetailIssues(prefix, s)...)
 	}
 	return issues
+}
+
+// forbiddenAuthHeaders are headers a source's auth may not set: they belong to
+// the HTTP client, and setting them could confuse a proxy or a server.
+var forbiddenAuthHeaders = map[string]bool{
+	"host": true, "content-length": true, "transfer-encoding": true, "connection": true,
+	"user-agent": true, "accept": true, "accept-encoding": true, "if-none-match": true,
+	"if-modified-since": true, "proxy-authorization": true, "proxy-connection": true,
+	"te": true, "upgrade": true, "trailer": true, "expect": true,
+}
+
+// SecretPlaceholder is where a source's auth.secret goes inside auth.value.
+const SecretPlaceholder = "{{secret}}"
+
+// sourceDetailIssues checks the parts of a source a connector depends on: the
+// URL, the auth header and the json-api mapping.
+func sourceDetailIssues(prefix string, s Source) []Issue {
+	var issues []Issue
+	if s.URL != "" {
+		u, err := url.Parse(s.URL)
+		switch {
+		case err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "":
+			issues = append(issues, Issue{Path: prefix + ".url", Message: "url must be an http or https URL with a host"})
+		case u.User != nil:
+			issues = append(issues, Issue{Path: prefix + ".url", Message: "url must not contain credentials; use auth with a secret reference"})
+		}
+	}
+	if a := s.Auth; a != nil {
+		switch {
+		case a.Header == "" || !validHeaderName(a.Header) || forbiddenAuthHeaders[strings.ToLower(a.Header)]:
+			issues = append(issues, Issue{Path: prefix + ".auth.header", Message: "auth.header must be a plain HTTP header name such as Authorization or X-Api-Key"})
+		}
+		if a.Secret == "" {
+			issues = append(issues, Issue{Path: prefix + ".auth.secret", Message: "auth.secret must be a secret reference (op://, keychain://, sealed:v1: or file://)"})
+		}
+		if a.Value != "" && !strings.Contains(a.Value, SecretPlaceholder) {
+			issues = append(issues, Issue{Path: prefix + ".auth.value", Message: "auth.value must contain " + SecretPlaceholder + " where the secret goes; the secret itself never goes in the file"})
+		}
+		if len(a.Value) > 256 {
+			issues = append(issues, Issue{Path: prefix + ".auth.value", Message: "auth.value is too long"})
+		}
+	}
+	if s.Type == "json-api" {
+		m := s.Mapping
+		if m == nil {
+			issues = append(issues, Issue{Path: prefix + ".mapping", Message: "a json-api source requires a mapping (items, title and link)"})
+			return issues
+		}
+		for _, f := range []struct {
+			name, path string
+			required   bool
+		}{
+			{"items", m.Items, true}, {"title", m.Title, true}, {"link", m.Link, true},
+			{"published", m.Published, false}, {"body", m.Body, false},
+		} {
+			if f.path == "" {
+				if f.required {
+					issues = append(issues, Issue{Path: prefix + ".mapping." + f.name, Message: "mapping." + f.name + " is required"})
+				}
+				continue
+			}
+			if _, err := jsonpath.Parse(f.path); err != nil {
+				issues = append(issues, Issue{Path: prefix + ".mapping." + f.name, Message: "invalid path: " + err.Error()})
+			}
+		}
+	}
+	return issues
+}
+
+// validHeaderName reports whether name is an RFC 9110 token.
+func validHeaderName(name string) bool {
+	if name == "" || len(name) > 64 {
+		return false
+	}
+	for i := 0; i < len(name); i++ {
+		b := name[i]
+		if !isTokenByte(b) {
+			return false
+		}
+	}
+	return true
+}
+
+// isTokenByte reports whether b may appear in an RFC 9110 token.
+func isTokenByte(b byte) bool {
+	switch {
+	case b >= 'a' && b <= 'z', b >= 'A' && b <= 'Z', b >= '0' && b <= '9':
+		return true
+	}
+	return strings.IndexByte("!#$%&'*+-.^_`|~", b) >= 0
 }
 
 // integrationIssues checks that every enabled integration has its required

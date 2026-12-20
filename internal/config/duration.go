@@ -106,3 +106,10 @@ func (Duration) JSONSchema() *jsonschema.Schema {
 		Pattern: `^[0-9]+(s|m|h|d|w|y)$`,
 	}
 }
+
+// ParseDuration parses a duration written like "15m", "6h" or "7d".
+func ParseDuration(s string) (Duration, error) {
+	var d Duration
+	err := d.UnmarshalYAML(&yaml.Node{Kind: yaml.ScalarNode, Value: s})
+	return d, err
+}

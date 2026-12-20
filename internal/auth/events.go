@@ -1,0 +1,205 @@
+package auth
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/theomegabit/threat-tracker/internal/sources"
+)
+
+const (
+	maxEventStreams = 100
+	eventHeartbeat  = 15 * time.Second
+	eventWriteLimit = 10 * time.Second
+	clientBuffer    = 32
+)
+
+// Hub fans change notices from the worker (Postgres NOTIFY) out to the open
+// event streams. A notice carries source and item ids only.
+type Hub struct {
+	mu      sync.Mutex
+	clients map[chan []byte]struct{}
+}
+
+// NewHub returns an empty hub.
+func NewHub() *Hub { return &Hub{clients: map[chan []byte]struct{}{}} }
+
+func (h *Hub) subscribe() (chan []byte, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.clients) >= maxEventStreams && !sources.Broken("sse-nolimit") {
+		return nil, false
+	}
+	ch := make(chan []byte, clientBuffer)
+	h.clients[ch] = struct{}{}
+	return ch, true
+}
+
+func (h *Hub) unsubscribe(ch chan []byte) {
+	h.mu.Lock()
+	delete(h.clients, ch)
+	h.mu.Unlock()
+}
+
+// Broadcast sends a notice to every stream. A stream that has fallen behind
+// loses the notice and is told to refresh instead.
+func (h *Hub) Broadcast(payload []byte) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for ch := range h.clients {
+		select {
+		case ch <- payload:
+		default:
+			// Buffer full: drop the oldest and queue a resync marker.
+			select {
+			case <-ch:
+			default:
+			}
+			select {
+			case ch <- []byte(`{"kind":"resync"}`):
+			default:
+			}
+		}
+	}
+}
+
+// Listen relays the worker's change notices from Postgres to the hub until ctx
+// ends, reconnecting when the connection drops. It re-checks nothing about the
+// payload except its shape: only the fields of sources.Change are forwarded,
+// so nothing else a notice might carry can reach a browser.
+func (h *Hub) Listen(ctx context.Context, pool *pgxpool.Pool, logger *slog.Logger) {
+	delay := time.Second
+	for ctx.Err() == nil {
+		err := h.listenOnce(ctx, pool)
+		if ctx.Err() != nil {
+			return
+		}
+		logger.Warn("change listener lost its connection; retrying", "err", err)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(delay):
+		}
+		if delay < 15*time.Second {
+			delay *= 2
+		}
+		// Anything published meanwhile was missed: tell the open pages.
+		h.Broadcast([]byte(`{"kind":"resync"}`))
+	}
+}
+
+func (h *Hub) listenOnce(ctx context.Context, pool *pgxpool.Pool) error {
+	conn, err := pool.Acquire(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Release()
+	if _, err := conn.Exec(ctx, "LISTEN "+sources.ChangeChannel); err != nil {
+		return err
+	}
+	for {
+		n, err := conn.Conn().WaitForNotification(ctx)
+		if err != nil {
+			return err
+		}
+		var c sources.Change
+		if json.Unmarshal([]byte(n.Payload), &c) != nil || (c.Kind != "items" && c.Kind != "source") {
+			continue
+		}
+		out, err := json.Marshal(c)
+		if err != nil {
+			continue
+		}
+		h.Broadcast(out)
+	}
+}
+
+// eventsAuthorized reports whether the request carries a full session. It
+// releases the session lock at once: a stream must not hold up the session's
+// other requests.
+func (s *Service) eventsAuthorized(w http.ResponseWriter, r *http.Request) bool {
+	if sources.Broken("sse-noauth") {
+		return true
+	}
+	s.stateMu.Lock()
+	initialized := s.initialized
+	s.stateMu.Unlock()
+	if !initialized {
+		return false
+	}
+	q := &request{w: w, r: r, s: s}
+	if err := q.loadSession(); err != nil || q.session == nil {
+		return false
+	}
+	ok := !q.session.enrolment
+	q.session.mu.Unlock()
+	return ok
+}
+
+// EventsHandler serves GET /api/events as a server-sent event stream: one
+// "change" event per notice (ids only, no item text), a heartbeat comment every
+// 15 seconds, and "resync" when notices may have been missed. It requires a
+// full session, checked again at every heartbeat so a signed-out or expired
+// session ends its stream.
+func (s *Service) EventsHandler(h *Hub) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		if r.Method != http.MethodGet {
+			w.Header().Set("Allow", "GET")
+			jsonError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		if !s.eventsAuthorized(w, r) {
+			w.Header().Set("Content-Type", "application/json")
+			jsonError(w, 401, "sign in required")
+			return
+		}
+		ch, ok := h.subscribe()
+		if !ok {
+			w.Header().Set("Content-Type", "application/json")
+			jsonError(w, 503, "too many open event streams")
+			return
+		}
+		defer h.unsubscribe(ch)
+		rc := http.NewResponseController(w)
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Header().Set("X-Accel-Buffering", "no")
+		write := func(chunk string) error {
+			_ = rc.SetWriteDeadline(time.Now().Add(eventWriteLimit))
+			if _, err := io.WriteString(w, chunk); err != nil { // nosemgrep: no-io-writestring-to-responsewriter -- text/event-stream of item ids only, never HTML or user content
+				return err
+			}
+			return rc.Flush()
+		}
+		if err := write("retry: 3000\nevent: hello\ndata: {}\n\n"); err != nil {
+			return
+		}
+		beat := time.NewTicker(eventHeartbeat)
+		defer beat.Stop()
+		for {
+			select {
+			case <-r.Context().Done():
+				return
+			case msg := <-ch:
+				if err := write("event: change\ndata: " + string(msg) + "\n\n"); err != nil {
+					return
+				}
+			case <-beat.C:
+				if !s.eventsAuthorized(w, r) {
+					_ = write("event: end\ndata: {}\n\n")
+					return
+				}
+				if err := write(": ping\n\n"); err != nil {
+					return
+				}
+			}
+		}
+	})
+}

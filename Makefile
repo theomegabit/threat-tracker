@@ -18,7 +18,7 @@ GO_BUILD := CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(V
 .PHONY: help web build lint image sbom scan noshell config-e2e compose-e2e \
         init up unlock down logs restart backup \
         config-validate config-show security-check require-compose \
-        db-e2e config-versions-e2e secrets-e2e sealed-e2e keychain-e2e egress-e2e rotate-key
+        db-e2e config-versions-e2e secrets-e2e sealed-e2e keychain-e2e egress-e2e sources-e2e rotate-key
 
 help: ## Show this help
 	@echo "ThreatTracker targets:"
@@ -170,6 +170,9 @@ sealed-e2e: ## Prove sealed values: keypair, seal, worker resolution, paste API,
 
 egress-e2e: ## Prove the egress proxy and the worker HTTP client: SSRF guards, allowlist, private-endpoint exception
 	./scripts/egress-e2e.sh
+
+sources-e2e: ## Prove sources end to end: scheduler, connectors, dedupe, sanitizing, web API and event stream
+	./scripts/sources-e2e.sh
 
 .PHONY: auth-e2e breached-verify breached-rebuild
 

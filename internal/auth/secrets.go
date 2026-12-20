@@ -3,11 +3,16 @@ package auth
 import (
 	"context"
 	"errors"
+	"net/url"
 	"os"
+	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/theomegabit/threat-tracker/internal/config"
+	"github.com/theomegabit/threat-tracker/internal/egress"
 	"github.com/theomegabit/threat-tracker/internal/secrets"
+	"github.com/theomegabit/threat-tracker/internal/sources"
 )
 
 // configSealer is what the paste endpoint needs: the config file and the writer
@@ -48,12 +53,24 @@ func (q *request) sealSecret() {
 		jsonError(q.w, 400, "invalid request")
 		return
 	}
-	if len(value) > secrets.MaxSealedPlaintext {
-		jsonError(q.w, 413, "value too large")
-		return
-	}
 	raw, cfg, ok := q.secretConfig(sealer, input.Path)
 	if !ok {
+		return
+	}
+	// A source's credential is stored as "<origin> <credential>" so the worker
+	// sends it only to that origin (sources/bind.go). The origin is the one of
+	// the source's url as saved now.
+	if origin, isSource, err := sourceSecretOrigin(cfg, input.Path); isSource {
+		if err != nil {
+			jsonError(q.w, 409, "set a valid url on the source before storing its key")
+			return
+		}
+		if !sources.Broken("seal-noorigin") { // the broken build stores the bare key
+			value = origin + " " + value
+		}
+	}
+	if len(value) > secrets.MaxSealedPlaintext {
+		jsonError(q.w, 413, "value too large")
 		return
 	}
 	pub, err := secrets.ParsePublicKey(cfg.Secrets.SealingPublicKey)
@@ -146,4 +163,26 @@ func (q *request) auditSecret(ctx context.Context, action, path, method string) 
 	_, err := q.s.pool.Exec(ctx, "INSERT INTO tt.audit_log(user_id,action,target,detail_json,ip) VALUES($1,$2,$3,$4,$5)",
 		q.user.id, action, path, []byte(`{"method":"`+method+`"}`), clientIP(q.r))
 	return err
+}
+
+var sourceSecretPath = regexp.MustCompile(`^sources\[(\d{1,6})\]\.auth\.secret$`)
+
+// sourceSecretOrigin reports whether path is a source's auth.secret and, if so,
+// the canonical origin of that source's current url (the origin its credential
+// will be bound to).
+func sourceSecretOrigin(cfg *config.Config, path string) (origin string, isSource bool, err error) {
+	m := sourceSecretPath.FindStringSubmatch(path)
+	if m == nil {
+		return "", false, nil
+	}
+	i, _ := strconv.Atoi(m[1])
+	if i >= len(cfg.Sources) {
+		return "", true, errors.New("no such source")
+	}
+	u, perr := url.Parse(sources.FetchURL(cfg.Sources[i]))
+	if perr != nil {
+		return "", true, perr
+	}
+	origin, err = egress.Origin(u)
+	return origin, true, err
 }

@@ -39,7 +39,7 @@ const (
 // The worker starts "locked" when its secret files are absent: the health
 // endpoint says so and a goroutine waits for `make unlock` to deliver them. It
 // then loads them into memory once and carries on without them.
-func Run(ctx context.Context, logger *slog.Logger) error {
+func Run(ctx context.Context, logger *slog.Logger, version string) error {
 	cfg := loadConfig(logger)
 	files := secretFiles(cfg)
 	var locked atomic.Bool
@@ -110,7 +110,9 @@ func Run(ctx context.Context, logger *slog.Logger) error {
 			vault.configChanged(workerCtx, latest)
 		}
 		logger.Info("worker secrets loaded", "file_refs", loaded, "was_locked", wasLocked)
-		pingDatabase(workerCtx, logger, &healthy, unlockAudit(len(files), wasLocked))
+		pingDatabase(workerCtx, logger, &healthy, unlockAudit(len(files), wasLocked), func(ctx context.Context, pool *pgxpool.Pool) {
+			runSources(ctx, logger, version, pool, watcher, vault)
+		})
 	}()
 
 	var runErr error
@@ -397,13 +399,15 @@ func loadConfig(logger *slog.Logger) *config.Config {
 
 // pingDatabase keeps the pool alive and health current. onConnected runs after
 // the first successful ping until it succeeds once; it records the unlock event.
-func pingDatabase(ctx context.Context, logger *slog.Logger, healthy *atomic.Bool, onConnected func(context.Context, *pgxpool.Pool) error) {
+func pingDatabase(ctx context.Context, logger *slog.Logger, healthy *atomic.Bool, onConnected func(context.Context, *pgxpool.Pool) error, sourcesRun func(context.Context, *pgxpool.Pool)) {
 	delay := time.Second
 	var pool *pgxpool.Pool
 	lastSetupError := ""
 	for ctx.Err() == nil {
 		poolCfg, err := db.PoolConfig()
 		if err == nil {
+			// The scheduler's queue runs several sources at once.
+			poolCfg.MaxConns = 12
 			pool, err = pgxpool.NewWithConfig(ctx, poolCfg)
 		}
 		if err == nil {
@@ -428,6 +432,17 @@ func pingDatabase(ctx context.Context, logger *slog.Logger, healthy *atomic.Bool
 		return
 	}
 	defer pool.Close()
+
+	// The scheduler uses the same pool and stops with ctx; the pool is closed
+	// only after it has.
+	sourcesDone := make(chan struct{})
+	defer func() { <-sourcesDone }()
+	go func() {
+		defer close(sourcesDone)
+		if sourcesRun != nil {
+			sourcesRun(ctx, pool)
+		}
+	}()
 
 	connected := false
 	everConnected := false

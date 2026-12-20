@@ -32,6 +32,7 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY cmd/ttconfigcheck ./cmd/ttconfigcheck
 COPY internal/config ./internal/config
+COPY internal/jsonpath ./internal/jsonpath
 RUN CGO_ENABLED=0 go build -trimpath -tags "${CHECK_TAGS}" -ldflags="-s -w" -o /out/ttconfigcheck ./cmd/ttconfigcheck
 
 FROM gcr.io/distroless/static:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
