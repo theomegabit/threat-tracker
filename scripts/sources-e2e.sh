@@ -219,6 +219,11 @@ chmod 0777 "$scratch/config"
 chmod 0755 "$scratch/certs"
 
 if (umask 077 && env TT_SECRETS_PROVIDER=file "$repo_root/scripts/init.sh" >"$scratch/init.log" 2>&1); then pass 'generate isolated startup secrets'; else fail 'generate isolated startup secrets'; redact <"$scratch/init.log" | tail -n 20; exit 1; fi
+# init.sh ran on the host (umask 077), so the config history directory it made
+# (.history, 0700) belongs to the runner. On native Linux web (uid 65532) then
+# cannot archive into it and every UI save fails. Open the scratch config tree
+# to web as well (throwaway scratch only; holds references, never secrets).
+chmod -R a+rwX "$scratch/config"
 # The secrets the sources will use travel as file:// references (the worker
 # loads them at unlock). They are test values, made for this run.
 # A source's secret is "<origin> <credential>" (the worker sends the credential
