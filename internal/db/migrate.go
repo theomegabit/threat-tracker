@@ -241,8 +241,9 @@ func migrateRiver(ctx context.Context, logger *slog.Logger) error {
 //
 // tt_worker receives SELECT, INSERT, UPDATE, DELETE on every table in Schema
 // whose name starts with "river_", USAGE and SELECT on every such sequence, and
-// EXECUTE on every such function. tt_web receives SELECT and INSERT on river_job
-// only (for "Poll now") and USAGE on the sequences owned by river_job's columns.
+// EXECUTE on every such function. tt_web receives nothing on River's objects
+// (and anything an earlier version granted is revoked): "Poll now" is a row in
+// tt.poll_requests that the worker turns into a job.
 // Names are discovered from pg_catalog and quoted with pgx.Identifier before
 // use, so nothing is ever concatenated into SQL unquoted.
 func grantRiverPrivileges(ctx context.Context, pool *pgxpool.Pool, logger *slog.Logger) error {
@@ -285,17 +286,19 @@ func grantRiverPrivileges(ctx context.Context, pool *pgxpool.Pool, logger *slog.
 		}
 	}
 
-	if _, err := tx.Exec(ctx, "GRANT SELECT, INSERT ON TABLE "+pgx.Identifier{Schema, riverJobTable}.Sanitize()+" TO "+web); err != nil {
-		return fmt.Errorf("grant %s on table %s: %w", roleWeb, riverJobTable, err)
+	// web has no privilege on River's objects. Revoke what earlier versions
+	// granted (INSERT, a column UPDATE and the sequence) so an upgraded database
+	// ends the same as a new one.
+	if _, err := tx.Exec(ctx, "REVOKE ALL ON TABLE "+pgx.Identifier{Schema, riverJobTable}.Sanitize()+" FROM "+web); err != nil {
+		return fmt.Errorf("revoke %s on table %s: %w", roleWeb, riverJobTable, err)
 	}
-
 	webSequences, err := queryRiverNames(ctx, tx, sqlRiverJobSequences)
 	if err != nil {
 		return fmt.Errorf("discover river_job sequences: %w", err)
 	}
 	for _, name := range webSequences {
-		if _, err := tx.Exec(ctx, "GRANT USAGE ON SEQUENCE "+pgx.Identifier{Schema, name}.Sanitize()+" TO "+web); err != nil {
-			return fmt.Errorf("grant %s on sequence %s: %w", roleWeb, name, err)
+		if _, err := tx.Exec(ctx, "REVOKE ALL ON SEQUENCE "+pgx.Identifier{Schema, name}.Sanitize()+" FROM "+web); err != nil {
+			return fmt.Errorf("revoke %s on sequence %s: %w", roleWeb, name, err)
 		}
 	}
 
@@ -307,8 +310,7 @@ func grantRiverPrivileges(ctx context.Context, pool *pgxpool.Pool, logger *slog.
 		"worker_tables", len(tables),
 		"worker_sequences", len(sequences),
 		"worker_functions", len(functions),
-		"web_tables", 1,
-		"web_sequences", len(webSequences),
+		"web_tables", 0,
 	)
 	return nil
 }

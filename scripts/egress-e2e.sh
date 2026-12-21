@@ -227,7 +227,8 @@ build_proxy() { docker build -q --build-arg PROXY_TAGS="${2-$1}" --build-arg CHE
 
 # fetch URL [TYPE...]: the worker's real client, run inside the worker container
 # (which carries the proxy environment).
-fetch() { docker exec "$worker_id" /threattracker egress-fetch "$@" 2>&1; }
+# RAW_HOST=1 f_...: send the host exactly as written (the client otherwise strips a trailing dot).
+fetch() { docker exec -e "TT_E2E_RAW_HOST=${RAW_HOST-}" "$worker_id" /threattracker egress-fetch "$@" 2>&1; }
 f_ok() { last=$(fetch "$1" "${@:3}"); [[ $last == OK* && $last == *"$2"* ]]; } # URL BODY-TEXT [TYPE...]
 f_denied() { last=$(fetch "$@"); [[ $last == ERR* && $last == *'the proxy denied the request'* ]]; }
 f_err() { local want=$1; shift; last=$(fetch "$@"); [[ $last == ERR* && $last == *"$want"* ]]; } # TEXT URL [TYPE...]
@@ -421,14 +422,17 @@ leak_exc_port() { f_ok http://fixture-priv:8080/feed PRIV1; }
 # The same host spelled differently must be the same host: its port is just as
 # restricted, and on its own port it still works.
 chk_exc_spellings_refused() {
-  local u
+  local u RAW_HOST=1 # as written: the proxy itself must handle every spelling
   for u in 'http://fixture-priv./feed' 'http://fixture-priv.:8080/feed' 'http://FIXTURE-PRIV:8080/feed' 'http://Fixture-Priv./feed' 'http://FIXTURE-PRIV.:80/feed'; do
     f_denied_by 'configured port' "$u" || { last="$u -> $last"; return 1; }
   done
-  f_denied 'http://fixture-priv../feed'
+  # An empty label is refused by the client itself, before any request: no proxy
+  # ever sees the name, and the message names the cause.
+  f_err 'empty or too long label' 'http://fixture-priv../feed'
 }
-chk_exc_spellings_work() { f_ok 'http://fixture-priv.:11434/feed' PRIV1 && f_ok 'http://FIXTURE-PRIV:11434/feed' PRIV1 && f_ok 'http://Fixture-Priv.:11434/feed' PRIV1; }
-leak_exc_dotted() { f_ok 'http://fixture-priv./feed' PRIV1; }
+chk_exc_spellings_work() { local RAW_HOST=1; f_ok 'http://fixture-priv.:11434/feed' PRIV1 && f_ok 'http://FIXTURE-PRIV:11434/feed' PRIV1 && f_ok 'http://Fixture-Priv.:11434/feed' PRIV1; }
+chk_exc_dotted() { RAW_HOST=1 f_denied_by 'configured port' 'http://fixture-priv./feed'; }
+leak_exc_dotted() { RAW_HOST=1 f_ok 'http://fixture-priv./feed' PRIV1; }
 chk_exc_name_neighbour() {
   f_denied_by 'only ports 80 and 443' http://fixture-priv2:11434/feed && f_denied_ip http://fixture-priv2/feed &&
     f_denied_ip http://private.test/feed # a name for the same IP, but not the exempt name
@@ -1205,7 +1209,7 @@ if swap_proxy "$project-smokescreen:local"; then
   check 'same configuration, real proxy: a look-alike of a listed domain is refused' chk_suffix_tricks
   check 'same configuration, real proxy: the exception host is refused on another port' chk_exc_name_other_port
   cfg_exc_only
-  check 'same configuration, real proxy: the exception host with a trailing dot is refused on port 80' f_denied_by 'configured port' 'http://fixture-priv./feed'
+  check 'same configuration, real proxy: the exception host with a trailing dot is refused on port 80' chk_exc_dotted
   cfg_plain
   check 'real proxy, default config: a private fixture is refused' chk_priv_fixture_denied
 else

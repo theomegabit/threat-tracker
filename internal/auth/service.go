@@ -25,6 +25,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/theomegabit/threat-tracker/internal/config"
+	"github.com/theomegabit/threat-tracker/internal/sources"
 )
 
 const sessionCookie = "__Host-tt_session"
@@ -64,6 +65,7 @@ type Service struct {
 	rateOrder         expiryIndex[string]
 	rates             map[string]rate
 	sealer            *configSealer
+	sources           *sourceAPI
 	mux               *http.ServeMux
 	done              chan struct{}
 }
@@ -309,7 +311,8 @@ func (s *Service) Handler() http.Handler {
 			} else if req.pre != nil {
 				expected = req.pre.csrf
 			}
-			if expected == "" || subtle.ConstantTimeCompare([]byte(r.Header.Get("X-TT-CSRF")), []byte(expected)) != 1 {
+			skipCSRF := sources.Broken("csrf") && strings.HasPrefix(r.URL.Path, "/api/sources")
+			if !skipCSRF && (expected == "" || subtle.ConstantTimeCompare([]byte(r.Header.Get("X-TT-CSRF")), []byte(expected)) != 1) {
 				jsonError(w, 403, "CSRF check failed")
 				return
 			}

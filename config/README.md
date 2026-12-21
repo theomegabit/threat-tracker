@@ -55,3 +55,116 @@ private (`./secrets` 0700/0600, delivered by `make unlock`).
   certs/tls.key && chmod 0400 certs/tls.key`). Otherwise web stops with
   "tls files: ... permission denied ... must be readable by uid 65532".
   Everything in `./certs` except `.gitkeep` is git-ignored.
+
+## Sources
+
+Each entry under `sources:` is one feed or API the worker polls. Add, edit,
+enable, disable or remove one in the file (or through the web API the settings
+pages use) and the worker picks it up within seconds, with no restart. A source
+that is removed stops being polled and keeps the items it already collected.
+
+| Field | Meaning |
+|---|---|
+| `id` | Lower-case letters, digits and `-`. The runtime state (ETag, next run, health) is stored under this id; renaming it starts the source fresh. |
+| `type` | `feed` (RSS 0.9x/1.0/2.0, Atom, JSON Feed), `cisa-kev`, `nvd-cve`, `github-advisories` or `json-api`. |
+| `url` | Required for `feed` and `json-api`. The three built-ins use their public API when it is empty; set it to use a mirror (or GitHub Enterprise). Only `http` and `https`, no credentials in the URL. |
+| `interval` | `1m` to `7d`. Each run is spread by ±10% (jitter). |
+| `trust` | 1 to 5, used for ranking. |
+| `auth` | Optional header: `header` (such as `Authorization`), `value` (must contain `{{secret}}`, for example `Bearer {{secret}}`; default is the secret alone) and `secret` (a secret reference, never the value). What the reference points to must be `<origin> <credential>` (see "A source's credential is bound to its origin" below). The header is sent only to the origin written there, and only when the source's own `url` is that origin. It is never sent to any other origin, not even when that URL redirects there (a redirect to another host, another port, or from `https` to `http` on the same host drops it), and it is never logged or stored. |
+| `mapping` | `json-api` only (below). |
+
+What a poll does: one conditional request (`ETag` / `If-Modified-Since`), at
+most 2 requests open to one host at a time (counted on the host and port each
+request, and each redirect hop, is really sent to, so sources that redirect to
+one host share its 2 slots; `host` and `host:443` are the same host), and at most **200 items per fetch**
+(the newest; a longer feed is cut). After a failure the next run waits twice the
+interval, then four times, and so on, never more than the lower of 8 × the
+interval and 24 hours (the limit is applied after the ±10% jitter, so it is never
+exceeded); a `Retry-After` (also on a 429) is honoured, and any value over 24
+hours, however large, counts as 24 hours. After 10 failures in a row the source is marked unhealthy; the first
+success marks it healthy again. A published date before 1990 or more than a day
+ahead is dropped (the item is kept without a date).
+
+Duplicates are found by the hash of the canonical URL (lower-case host, no
+default port, no fragment, query sorted, and without these tracking parameters:
+`utm_*`, `hsa_*`, `fbclid`, `gclid`, `dclid`, `gbraid`, `wbraid`, `msclkid`,
+`yclid`, `twclid`, `igshid`, `mc_cid`, `mc_eid`, `mkt_tok`, `_hsenc`, `_hsmi`,
+`__hssc`, `__hstc`, `__hsfp`, `hsctatracking`, `vero_id`, `vero_conv`,
+`oly_enc_id`, `oly_anon_id`, `ref_src`, `_ga`, `_gl`; every other parameter,
+`rss`, `feedname` and `feedtype` included, stays because it can select content;
+the query is not decoded or re-encoded: it is split on `&` only, each remaining
+component is kept byte for byte, `;` and malformed `%` escapes included, so two
+links that differ only there stay two items),
+then by a hash of the whole title and the whole text. An item seen again, from
+the same or another source, is stored once; another source that carried it is
+recorded. When an entry is recognised by its text but came under another URL,
+that URL is remembered as an address of the same item, so a later fetch of it
+is the same item even if its text has changed.
+
+A failed run records a category (`http_status` with the code, `content_type`,
+`too_large`, `timeout`, `proxy_denied`, `parse`, ...) and never anything the
+server said.
+
+`nvd-cve` asks for the CVEs changed since its last run (the first run looks back
+6 hours; a source that was idle is cut to 7 days). It reads 200 per poll; when
+more changed in a window, the next polls carry on from where it stopped, so none
+is skipped. It sends the key of `integrations.nvd`, and `github-advisories` the
+token of `integrations.github`, when those integrations are enabled; both work
+without. These credentials are attached only to a request for the official API
+origin (`https://services.nvd.nist.gov`, `https://api.github.com`, the exact host
+on the default port). A source whose `url` points anywhere else (a mirror, GitHub
+Enterprise) gets no integration credential; give such a source its own `auth`.
+
+### A source's credential is bound to its origin
+
+The value behind a source's `auth.secret` is `<origin> <credential>`: the one
+origin the credential may be sent to (`https://host` or `https://host:port`;
+`http://` only if you write it), one space, then the credential itself, for
+example `https://api.example.com 0123abcd…`. The worker reads the origin out of
+the secret and sends the credential only to a request whose origin (scheme, host
+and port, after the same normalisation the fetch uses) is exactly that one, on
+the first request and on every redirect hop. If the origin is missing, malformed
+or different from the source's `url`, nothing is sent and the run records
+`auth_origin_mismatch`, never the value. The origin sits inside the secret, which
+the web process can neither read nor forge, so editing a source's `url`, adding
+a source that reuses an existing `auth.secret`, or pointing one at an
+integration's reference (`integrations.nvd`, `integrations.github`: bare keys
+with no origin) cannot make the worker send the credential anywhere else. By
+hand, for a `file://` reference: `printf '%s' 'https://api.example.com KEY' >
+secrets/example_api` (and the same text for a Keychain item, 1Password field or
+`secret seal` input). A key pasted in the UI for a source is stored as
+`<origin of the source's current url> <key>` for you: paste only the key, and
+set the source's `url` first. For a Keychain item, type
+`https://api.example.com <your key>` at the `security` prompt (the endpoint
+shows the exact origin as `value_format`). If you later change the `url` to
+another origin, store the key again.
+
+### json-api mapping
+
+`mapping.items` selects the entries from the response; the other paths are read
+from each entry. A path is a small subset of JSONPath and can only select data:
+
+- `$` is the root (the whole response for `items`, one entry for the other fields)
+- `.name` or `['name']` picks a key of an object (`.name` takes letters, digits, `_` and `-`)
+- `[3]` picks an element of an array
+- `[*]` or `.*` takes every element of an array (or value of an object)
+
+Recursive descent (`..`), filters, slices and script expressions are not
+supported and are refused when the file is validated. `title` and `link` are
+required, `published` (an ISO or RFC 2822 date, or a Unix time) and `body` are
+optional; a relative `link` is resolved against the source `url`.
+
+```yaml
+- id: example-json
+  type: json-api
+  url: https://api.example.com/v1/alerts
+  interval: 30m
+  trust: 3
+  auth: {header: Authorization, value: "Bearer {{secret}}", secret: "file:///run/secrets/example_api"}
+  mapping:
+    items: $.data[*]
+    title: $.headline
+    link: $.url
+    published: $.published_at
+    body: $.description
+```

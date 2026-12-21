@@ -305,9 +305,11 @@ watchlist:
 | `cisa-kev` | CISA Known Exploited Vulnerabilities catalog |
 | `nvd-cve` | NVD CVE API 2.0 (recently changed CVEs) |
 | `github-advisories` | GitHub Security Advisories |
-| `json-api` | Any JSON endpoint, mapped with JSONPath (items, title, link, date, body) |
+| `json-api` | Any JSON endpoint, mapped with a small JSONPath subset that only selects data (items, title, link, date, body); see [config/README.md](config/README.md#sources) |
 
-Every source, including the built-ins, ships **disabled**, and you choose what to turn on. Each source has its own interval, tags, a trust weight, and an optional auth secret. A source that keeps failing is marked unhealthy in the Source health widget but keeps retrying with backoff.
+Every source, including the built-ins, ships **disabled**, and you choose what to turn on. Each source has its own interval, tags, a trust weight, and an optional auth secret. A source's credential is stored as `<origin> <credential>` (for example `https://api.example.com KEY`; the UI builds it from the source's url when you paste the key) and the worker sends it only to that origin, so a changed url, a reused secret reference or an integration key cannot send it elsewhere; see [config/README.md](config/README.md#a-sources-credential-is-bound-to-its-origin). A source that keeps failing is marked unhealthy in the Source health widget but keeps retrying with backoff.
+
+A poll is one conditional request through the egress proxy (at most two open to one host), keeps at most 200 items, and runs through the pipeline up to the live update: normalize (canonical URL, sanitized text, a believable date), deduplicate by URL hash then content hash (a story carried by two sources is stored once and both are recorded), store, and tell open dashboards over server-sent events (ids only, never item text). Add, edit, enable, disable or remove a source in the config file, or through the web API the settings pages will use, and it takes effect without a restart. Details, limits and the mapping syntax are in [config/README.md](config/README.md#sources).
 
 ## Integrations
 
@@ -470,7 +472,7 @@ ThreatTracker tests whole behaviours rather than small units:
 - **End-to-end tests** (Playwright against the real Docker Compose stack). They cover:
   - first-run setup and passkeys
   - each secrets provider
-  - adding sources and checking extracted results against a fixed set of feeds
+  - adding sources and checking extracted results against a fixed set of feeds (`make sources-e2e` covers the scheduler, every connector, deduplication, sanitizing, the web API and the event stream against local fixtures, with each key check proven to fail on a deliberately broken build)
   - grouping modes
   - dashboard layout persistence
   - the UI ↔ config file round trip

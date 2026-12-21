@@ -162,7 +162,7 @@ func Run(args []string, version string, stdout, stderr io.Writer) int {
 	case "web":
 		return runWeb(logger)
 	case "worker":
-		return runWorker(logger)
+		return runWorker(logger, version)
 	case "healthcheck":
 		return runHealthcheck(rest, stderr)
 	case "config validate", "config show", "config env", "config refs":

@@ -39,6 +39,8 @@ func RunE2E(args []string, stdout, stderr io.Writer) (int, bool) {
 		return runDial(args[1:], stdout, stderr), true
 	case "egress-fixture":
 		return runFixture(args[1:], stderr), true
+	case "egress-redirect-proof":
+		return runRedirectProof(stdout), true
 	}
 	return 0, false
 }
@@ -48,6 +50,12 @@ func runFetch(args []string, stdout, stderr io.Writer) int {
 	if len(args) < 1 {
 		_, _ = fmt.Fprintln(stderr, "usage: egress-fetch URL [TYPE...]")
 		return 2
+	}
+	if os.Getenv("TT_E2E_RAW_HOST") == "1" {
+		// Send the host exactly as written (a trailing dot, odd case), so a test
+		// can show what the proxy itself does with such a name. The client
+		// normally sends its canonical form. Never compiled into a real image.
+		canonicalDestinations = false
 	}
 	client, err := NewFromEnv("e2e")
 	if err != nil {

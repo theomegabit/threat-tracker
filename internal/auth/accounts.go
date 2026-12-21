@@ -34,6 +34,13 @@ func (s *Service) routes() {
 	s.route("POST /api/secrets/seal", "full", (*request).sealSecret)
 	s.route("GET /api/secrets/keychain", "full", (*request).keychainInstructions)
 	s.route("POST /api/secrets/keychain", "full", (*request).keychainReference)
+	s.route("GET /api/sources", "full", (*request).listSources)
+	s.route("POST /api/sources", "full", (*request).addSource)
+	s.route("PUT /api/sources/{id}", "full", (*request).updateSource)
+	s.route("DELETE /api/sources/{id}", "full", (*request).deleteSource)
+	s.route("POST /api/sources/{id}/enable", "full", func(q *request) { q.enableSource(true) })
+	s.route("POST /api/sources/{id}/disable", "full", func(q *request) { q.enableSource(false) })
+	s.route("POST /api/sources/{id}/poll", "full", (*request).pollSource)
 }
 func (q *request) setupAccount() {
 	var input struct {

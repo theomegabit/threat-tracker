@@ -80,7 +80,7 @@ func runWeb(logger *slog.Logger) int {
 		logger.Warn("config version recording disabled; TT_DB_PASSWORD_FILE is not set")
 	} else if poolCfg, err := db.PoolConfig(); err != nil {
 		logger.Warn("config version recording disabled; database settings unavailable", "error", err)
-	} else if pool, err = pgxpool.NewWithConfig(ctx, poolCfg); err != nil {
+	} else if pool, err = pgxpool.NewWithConfig(ctx, withConns(poolCfg, 8)); err != nil {
 		logger.Warn("config version recording disabled; database pool unavailable", "error", err)
 	} else {
 		recorder = configversions.New(pool, logger)
@@ -121,6 +121,14 @@ func runWeb(logger *slog.Logger) int {
 		return 1
 	}
 	authService.EnableSecretSealing(configFile, writer)
+	// Sources: the endpoints the settings pages use, "Poll now" (a request row
+	// the worker acts on; web never touches the job queue) and the live change
+	// stream.
+	hub := auth.NewHub()
+	if pool != nil {
+		go hub.Listen(ctx, pool, logger)
+	}
+	authService.EnableSources(configFile, writer)
 	defer func() { stop(); <-authService.Done() }()
 	cleanupDone := make(chan struct{})
 	var cleanupOnce sync.Once
@@ -175,6 +183,7 @@ func runWeb(logger *slog.Logger) int {
 
 	mux := http.NewServeMux()
 	mux.Handle("GET /healthz", healthHandler())
+	mux.Handle("GET /api/events", authService.EventsHandler(hub))
 	mux.Handle("/api/", authService.Handler())
 	files := http.FileServerFS(dist)
 	mux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -239,6 +248,13 @@ func runWeb(logger *slog.Logger) int {
 		<-cleanupFinished
 		return 0
 	}
+}
+
+// withConns sets the pool size. The change listener holds one connection for
+// good, so web needs more than the migration job's two.
+func withConns(cfg *pgxpool.Config, n int32) *pgxpool.Config {
+	cfg.MaxConns = n
+	return cfg
 }
 
 // monitorWebPool performs the initial connection and retries in the
