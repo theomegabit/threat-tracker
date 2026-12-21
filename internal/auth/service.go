@@ -66,6 +66,7 @@ type Service struct {
 	rates             map[string]rate
 	sealer            *configSealer
 	sources           *sourceAPI
+	dashboards        *dashboardAPI
 	mux               *http.ServeMux
 	done              chan struct{}
 }
@@ -117,6 +118,9 @@ type request struct {
 	key     [32]byte
 	user    *user
 	pre     *preSession
+	// passive: the request is an open event stream, not user activity, so it
+	// neither extends the session's idle time nor writes last-seen.
+	passive bool
 }
 
 // New constructs the auth boundary. Initialization retries an unavailable DB
@@ -311,7 +315,8 @@ func (s *Service) Handler() http.Handler {
 			} else if req.pre != nil {
 				expected = req.pre.csrf
 			}
-			skipCSRF := sources.Broken("csrf") && strings.HasPrefix(r.URL.Path, "/api/sources")
+			skipCSRF := (sources.Broken("csrf") && strings.HasPrefix(r.URL.Path, "/api/sources")) ||
+				(sources.Broken("dash-csrf") && (strings.HasPrefix(r.URL.Path, "/api/dashboards") || strings.HasPrefix(r.URL.Path, "/api/appearance")))
 			if !skipCSRF && (expected == "" || subtle.ConstantTimeCompare([]byte(r.Header.Get("X-TT-CSRF")), []byte(expected)) != 1) {
 				jsonError(w, 403, "CSRF check failed")
 				return

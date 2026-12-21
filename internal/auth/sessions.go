@@ -75,7 +75,9 @@ func (q *request) loadSession() error {
 
 		// SQL sessions survive a restart; the next GET /api/session issues a new
 		// CSRF token. In-flight ceremonies deliberately do not survive a restart.
-		v = &session{csrf: randomToken(), enrolment: len(q.user.credentials) == 0, expires: expires}
+		// seenAt starts from SQL last-seen: a passive (event stream) request that
+		// arrives first after a restart must not look idle and end the session.
+		v = &session{csrf: randomToken(), enrolment: len(q.user.credentials) == 0, expires: expires, seenAt: lastSeen}
 		v.mu.Lock()
 		q.s.mu.Lock()
 		if existing := q.s.sessions[q.key]; existing != nil {
@@ -93,12 +95,17 @@ func (q *request) loadSession() error {
 		}
 	}
 	v.reauth = reauth
-	v.seenAt = now
+	if !q.passive {
+		v.seenAt = now
+	}
 	// A password-only enrolment session can never become full merely because a
 	// different session has enrolled a credential.
 	v.enrolment = v.enrolment || len(q.user.credentials) == 0
 	q.session = v
 	loaded = true
+	if q.passive {
+		return nil
+	}
 	_, err = q.s.pool.Exec(q.r.Context(), "UPDATE tt.sessions SET last_seen_at=now() WHERE id_hash=$1 AND last_seen_at < now()-interval '1 minute'", q.key[:])
 	if err != nil {
 		v.mu.Unlock()

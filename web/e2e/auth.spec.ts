@@ -65,6 +65,16 @@ async function waitUnlocked(page: Page) {
   }
   throw new Error('IP lock did not expire')
 }
+// The signed-in shell opens on the dashboard; the account forms are on the Account page.
+async function openAccount(page: Page) {
+  await page.getByRole('button', { name: /Account menu/ }).click()
+  await page.getByRole('menuitem', { name: 'Account settings' }).click()
+  await expect(page.getByRole('heading', { name: 'Account', exact: true })).toBeVisible()
+}
+async function signedIn(page: Page) {
+  await expect(page.getByRole('navigation', { name: 'Main views' })).toBeVisible()
+  await openAccount(page)
+}
 let csrfProofFailed = false
 async function proof(label: string, fn: () => Promise<void>, continueCSRF = false) {
   try { await fn(); console.log(`PASS ${label}`) }
@@ -126,7 +136,7 @@ test('real database and browser auth contract', async ({ page, context }) => {
     await page.getByLabel('Passkey name', { exact: true }).fill('First passkey')
     await page.getByRole('button', { name: 'Register passkey', exact: true }).click()
     await proof('setup registers password and virtual passkey, rotates session, signs in and audits (b)', async () => {
-      await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible()
+      await signedIn(page)
       expect((await call(page, 'home')).status).toBe(200)
       expect(sql("SELECT count(*) FROM tt.audit_log WHERE action='auth.setup'")).toBe('1')
       expect((await call(page, 'session')).body.setup).toBe(false)
@@ -194,7 +204,7 @@ test('real database and browser auth contract', async ({ page, context }) => {
         await page.getByLabel('Password', { exact: true }).fill(password)
         await page.getByRole('button', { name: 'Continue', exact: true }).click()
         await page.getByRole('button', { name: 'Use passkey', exact: true }).click()
-        await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible()
+        await signedIn(page)
         await page.getByRole('button', { name: 'Sign out', exact: true }).click()
         await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible()
       } finally { sql(`UPDATE tt.users SET password_hash='${saved}'`) }
@@ -234,7 +244,7 @@ test('real database and browser auth contract', async ({ page, context }) => {
         await page.getByLabel('Password', { exact: true }).fill(password)
         await page.getByRole('button', { name: 'Continue', exact: true }).click()
         await page.getByRole('button', { name: 'Use passkey', exact: true }).click()
-        await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible()
+        await signedIn(page)
         expect(Date.now() - start).toBeLessThan(3000)
         expect(slow.destroyed).toBe(false)
         await page.getByRole('button', { name: 'Sign out', exact: true }).click()
@@ -251,7 +261,7 @@ test('real database and browser auth contract', async ({ page, context }) => {
       const headers = await (await response).headersArray()
       const setCookie = headers.find(h => h.name.toLowerCase() === 'set-cookie' && h.value.startsWith('__Host-tt_session='))?.value || ''
       expect(setCookie.includes('Secure') && setCookie.includes('HttpOnly') && setCookie.includes('SameSite=Strict') && setCookie.includes('Path=/') && !/domain=/i.test(setCookie)).toBe(true)
-      await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible()
+      await signedIn(page)
       expect(sql("SELECT count(*) FROM tt.audit_log WHERE action='auth.signin.success'")).toBe('4')
       expect(sql("SELECT detail_json->'account_locked_bypassed' FROM tt.audit_log WHERE action='auth.signin.success' ORDER BY id DESC LIMIT 1")).toBe('true')
       console.log('PASS password-authorized passkey step bypasses a later account lock and audits it')
@@ -304,6 +314,7 @@ test('real database and browser auth contract', async ({ page, context }) => {
       expect((await call(page, 'password', 'PUT', { password }, await csrf(page))).status).toBe(403)
       // Return to password mode after real passkey reauthentication.
       await page.reload()
+      await openAccount(page)
       await page.getByRole('button', { name: 'Re-authenticate', exact: true }).click()
       await expect(page.getByRole('status')).toHaveText('Saved')
       expect((await call(page, 'mode', 'PUT', { mode: 'password+passkey' }, await csrf(page))).status).toBe(200)
@@ -314,10 +325,11 @@ test('real database and browser auth contract', async ({ page, context }) => {
       expect((await call(page, 'password', 'PUT', { password: next }, await csrf(page))).status).toBe(200)
       password = next
       expect(sql("SELECT count(*) FROM tt.audit_log WHERE action='auth.password.change'")).toBe('1')
+      await openAccount(page)
       await page.getByRole('button', { name: 'Sign out', exact: true }).click()
       await page.getByLabel('Username', { exact: true }).fill('admin'); await page.getByLabel('Password', { exact: true }).fill(password)
       await page.getByRole('button', { name: 'Continue', exact: true }).click(); await page.getByRole('button', { name: 'Use passkey', exact: true }).click()
-      await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible()
+      await signedIn(page)
     })
     await proof('passkey-only mode, last-key protection, signin and passkey reauth', async () => {
       await page.getByLabel('Sign-in mode', { exact: true }).selectOption('passkey-only'); await page.getByRole('button', { name: 'Change mode', exact: true }).click()
@@ -368,7 +380,7 @@ test('real database and browser auth contract', async ({ page, context }) => {
       const done = page.waitForResponse(r => r.url().endsWith('/api/signin/finish'))
       await page.getByRole('button', { name: 'Use passkey', exact: true }).click()
       expect((await done).status()).toBe(200)
-      await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible()
+      await signedIn(page)
       expect(sql("SELECT detail_json->'account_locked_bypassed' FROM tt.audit_log WHERE action='auth.signin.success' ORDER BY id DESC LIMIT 1")).toBe('true')
       expect(sql("SELECT count(*) FROM tt.audit_log WHERE action='auth.signin.failure' AND detail_json->>'reason'='webauthn_failed' AND user_id=(SELECT id FROM tt.users WHERE username='admin') AND ip=(SELECT ip FROM tt.audit_log WHERE action='auth.signin.failure' AND detail_json->>'reason'='webauthn_failed' ORDER BY id DESC LIMIT 1)")).toBe('4')
       console.log('PASS resolved invalid signatures return 401 even while account locked; attacker IP then gets 429')
@@ -400,7 +412,7 @@ test('real database and browser auth contract', async ({ page, context }) => {
     })
     await page.getByLabel('Passkey only', { exact: true }).check()
     await page.getByRole('button', { name: 'Continue', exact: true }).click(); await page.getByRole('button', { name: 'Use passkey', exact: true }).click()
-    await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible()
+    await signedIn(page)
     await proof('all required auth audit actions recorded with user and IP', async () => {
       expect(sql(`SELECT bool_and(EXISTS(SELECT 1 FROM tt.audit_log l WHERE l.action=a.action AND user_id IS NOT NULL AND ip IS NOT NULL)) FROM unnest(ARRAY['auth.setup.started','auth.setup','auth.signin.success','auth.signin.failure','auth.signout','auth.password.change','auth.passkey.add','auth.passkey.remove','auth.passkey.rename','auth.mode.change','auth.lockout','auth.passkey.clone_warning']) AS a(action)`)).toBe('t')
     })
@@ -415,7 +427,7 @@ test('real database and browser auth contract', async ({ page, context }) => {
     await page.reload()
     await page.getByLabel('Passkey only', { exact: true }).check()
     await page.getByRole('button', { name: 'Continue', exact: true }).click(); await page.getByRole('button', { name: 'Use passkey', exact: true }).click()
-    await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible()
+    await signedIn(page)
     await proof('active session survives a throttled SQL last-seen timestamp', async () => {
       sql("UPDATE tt.sessions SET last_seen_at=now()-interval '61 seconds'")
       expect((await call(page, 'home')).status).toBe(200)

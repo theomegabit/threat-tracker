@@ -36,3 +36,6 @@ trivy*.json
 
 web/playwright-report/
 web/test-results/
+
+# Screenshots written by make ui-e2e
+web/ui-shots/
