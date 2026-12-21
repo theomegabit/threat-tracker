@@ -26,10 +26,26 @@ const (
 type Hub struct {
 	mu      sync.Mutex
 	clients map[chan []byte]struct{}
+	hash    string // the config file's current hash, told to every new stream
 }
 
 // NewHub returns an empty hub.
 func NewHub() *Hub { return &Hub{clients: map[chan []byte]struct{}{}} }
+
+// SetConfigHash records the hash of the config file as it now stands. A stream
+// that opens (or reopens) is told it, so a page reads the file again only when
+// it missed a change, not on every reconnect.
+func (h *Hub) SetConfigHash(hash string) {
+	h.mu.Lock()
+	h.hash = hash
+	h.mu.Unlock()
+}
+
+func (h *Hub) configHash() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.hash
+}
 
 func (h *Hub) subscribe() (chan []byte, bool) {
 	h.mu.Lock()
@@ -122,6 +138,7 @@ func (h *Hub) listenOnce(ctx context.Context, pool *pgxpool.Pool) error {
 }
 
 // eventsAuthorized reports whether the request carries a full session. It
+// does not count as activity (an open page must not keep an idle session alive). It
 // releases the session lock at once: a stream must not hold up the session's
 // other requests.
 func (s *Service) eventsAuthorized(w http.ResponseWriter, r *http.Request) bool {
@@ -134,7 +151,7 @@ func (s *Service) eventsAuthorized(w http.ResponseWriter, r *http.Request) bool 
 	if !initialized {
 		return false
 	}
-	q := &request{w: w, r: r, s: s}
+	q := &request{w: w, r: r, s: s, passive: true}
 	if err := q.loadSession(); err != nil || q.session == nil {
 		return false
 	}
@@ -178,7 +195,7 @@ func (s *Service) EventsHandler(h *Hub) http.Handler {
 			}
 			return rc.Flush()
 		}
-		if err := write("retry: 3000\nevent: hello\ndata: {}\n\n"); err != nil {
+		if err := write("retry: 3000\nevent: hello\ndata: {\"hash\":\"" + h.configHash() + "\"}\n\n"); err != nil {
 			return
 		}
 		beat := time.NewTicker(eventHeartbeat)

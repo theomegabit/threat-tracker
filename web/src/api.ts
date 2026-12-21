@@ -1,11 +1,17 @@
 let csrf = ''
+/** An error answer from the API; status is the HTTP status. */
+export class ApiError extends Error {
+  readonly status: number
+  readonly body: Record<string, unknown>
+  constructor(message: string, status: number, body: Record<string, unknown>) { super(message); this.status = status; this.body = body }
+}
 export interface Session { authenticated: boolean; setup?: boolean; defaultMode?: string; username?: string; mode?: string; enrolment?: boolean; csrf: string; reauthenticated?: boolean }
 export async function api<T>(path: string, method = 'GET', data?: unknown): Promise<T> {
   const response = await fetch(`/api/${path}`, { method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', ...(method === 'GET' ? {} : { 'X-TT-CSRF': csrf }) }, ...(data === undefined ? {} : { body: JSON.stringify(data) }) })
   const body = await response.json()
   if (body.csrf) csrf = body.csrf
   if ((response.status === 401 || (response.status === 403 && ['CSRF check failed', 'passkey enrolment required'].includes(body.error)))) window.dispatchEvent(new Event('tt-session-expired'))
-  if (!response.ok) throw new Error(body.error || 'Request refused')
+  if (!response.ok) throw new ApiError(body.error || 'Request refused', response.status, body)
   return body as T
 }
 export function unbase64(value: string): ArrayBuffer { return Uint8Array.from(atob(value.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)).buffer }

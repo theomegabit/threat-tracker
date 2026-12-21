@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -23,6 +24,7 @@ import (
 	"github.com/theomegabit/threat-tracker/internal/db"
 	"github.com/theomegabit/threat-tracker/internal/httpx"
 	"github.com/theomegabit/threat-tracker/internal/secrets"
+	"github.com/theomegabit/threat-tracker/internal/sources"
 	"github.com/theomegabit/threat-tracker/web"
 )
 
@@ -88,13 +90,31 @@ func runWeb(logger *slog.Logger) int {
 	}
 	writer := &config.Writer{Path: configFile}
 	configversions.Wire(watcher, writer, recorder)
+	// Every change to the config file, from the UI or from a hand edit, is
+	// announced on the event stream (hash and origin only), so open pages
+	// reload what changed without a refresh. The version recorder keeps its
+	// place in front: it is the callback Wire installed.
+	hub := auth.NewHub()
+	recordChange := watcher.OnChange
+	watcher.OnChange = func(event config.Event) {
+		if recordChange != nil {
+			recordChange(event)
+		}
+		if event.Config != nil && !config.HasErrors(event.Issues) {
+			hub.SetConfigHash(event.Hash)
+		}
+		if !sources.Broken("dash-noevent") {
+			hub.Broadcast(auth.ConfigNotice(event.Hash, event.Origin, event.Config != nil && !config.HasErrors(event.Issues)))
+		}
+	}
 	installE2EHooks(writer, configFile)
 	watcherDone := make(chan struct{})
 	if err := watcher.Load(); err != nil {
 		logger.Error("configuration watcher could not load config", "error", err)
 	}
 	go func() { defer close(watcherDone); _ = watcher.Run(ctx) }()
-	cfg, _ := watcher.Current()
+	cfg, currentHash := watcher.Current()
+	hub.SetConfigHash(currentHash)
 	if cfg == nil {
 		logger.Error("no valid server configuration")
 		stop()
@@ -124,11 +144,11 @@ func runWeb(logger *slog.Logger) int {
 	// Sources: the endpoints the settings pages use, "Poll now" (a request row
 	// the worker acts on; web never touches the job queue) and the live change
 	// stream.
-	hub := auth.NewHub()
 	if pool != nil {
 		go hub.Listen(ctx, pool, logger)
 	}
 	authService.EnableSources(configFile, writer)
+	authService.EnableDashboards(configFile, writer)
 	defer func() { stop(); <-authService.Done() }()
 	cleanupDone := make(chan struct{})
 	var cleanupOnce sync.Once
@@ -191,6 +211,15 @@ func runWeb(logger *slog.Logger) int {
 			w.Header().Set("Allow", "GET, HEAD")
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
+		}
+		if r.URL.Path == "/" && sources.Broken("csp-inline") {
+			// Fault for the end-to-end suite only (the brokensrc build): the
+			// page carries an inline style, which the CSP must refuse.
+			if page, readErr := fs.ReadFile(dist, "index.html"); readErr == nil {
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+				_, _ = w.Write(bytes.Replace(page, []byte("</head>"), []byte("<style>body{margin:0}</style></head>"), 1)) // nosemgrep: no-direct-write-to-responsewriter -- the app's own embedded index page, brokensrc test build only
+				return
+			}
 		}
 		if r.URL.Path != "/" {
 			info, statErr := fs.Stat(dist, strings.TrimPrefix(r.URL.Path, "/"))

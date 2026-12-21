@@ -1,5 +1,25 @@
 package config
 
+// Bounds on what a dashboard may hold. They apply to the file and to the UI
+// alike (Validate), so a hand edit cannot make a page the UI refuses to load.
+const (
+	MaxDashboardTabs    = 24
+	MaxDashboardNameLen = 60
+	MaxWidgetsPerTab    = 60
+	MaxWidgetTitleLen   = 100
+	MaxFilterDepth      = 3
+	MaxFilterKeys       = 32
+	MaxFilterString     = 256
+	MaxFilterKeyLen     = 64
+	MaxGridX            = 24
+	MaxGridY            = 10000
+	MaxGridH            = 200
+)
+
+// WidgetTypes lists the widget types of design §8.2. It is the enum of
+// Widget.Type (the JSON Schema is generated from the struct tag).
+var WidgetTypes = []string{"emerging", "top-list", "count", "timeline", "severity", "kev", "watchlist", "cve-tracker", "actors", "techniques", "ioc-summary", "social", "most-discussed", "source-health", "ioc-hits"}
+
 // Dashboard is one tab of the widget dashboard.
 type Dashboard struct {
 	ID      string   `yaml:"id" json:"id"`
