@@ -1,0 +1,29 @@
+{
+  "actor": [
+    "Karakurt"
+  ],
+  "cve": [
+    "CVE-2021-44228"
+  ],
+  "domain": [
+    "karakurt.group"
+  ],
+  "location": [
+    "united states"
+  ],
+  "technique": [
+    "T1078",
+    "T1083",
+    "T1133",
+    "T1190",
+    "T1219",
+    "T1566",
+    "T1566.001",
+    "T1589.001",
+    "T1589.002",
+    "T1591.002"
+  ],
+  "url": [
+    "https://karakurt.group/"
+  ]
+}

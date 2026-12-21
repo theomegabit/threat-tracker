@@ -1,0 +1,292 @@
+{
+  "documents": [
+    {
+      "source_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa20-352a",
+      "licence": "US Government work (17 U.S.C. 105: no US copyright in works of federal employees). Excerpted text only.",
+      "kind": "advisory",
+      "id": "aa20-352a",
+      "file": "aa20-352a.txt",
+      "retrieved": "2026-12-21",
+      "trimmed": "Excerpt: selected lines (summary, actor, technique, CVE and indicator lines); hash tables cut to a few rows"
+    },
+    {
+      "source_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa21-200a",
+      "licence": "US Government work (17 U.S.C. 105: no US copyright in works of federal employees). Excerpted text only.",
+      "kind": "advisory",
+      "id": "aa21-200a",
+      "file": "aa21-200a.txt",
+      "retrieved": "2026-12-21",
+      "trimmed": "Excerpt: selected lines (summary, actor, technique, CVE and indicator lines); hash tables cut to a few rows"
+    },
+    {
+      "source_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa22-011a",
+      "licence": "US Government work (17 U.S.C. 105: no US copyright in works of federal employees). Excerpted text only.",
+      "kind": "advisory",
+      "id": "aa22-011a",
+      "file": "aa22-011a.txt",
+      "retrieved": "2026-12-21",
+      "trimmed": "Excerpt: selected lines (summary, actor, technique, CVE and indicator lines); hash tables cut to a few rows"
+    },
+    {
+      "source_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa22-103a",
+      "licence": "US Government work (17 U.S.C. 105: no US copyright in works of federal employees). Excerpted text only.",
+      "kind": "advisory",
+      "id": "aa22-103a",
+      "file": "aa22-103a.txt",
+      "retrieved": "2026-12-21",
+      "trimmed": "Excerpt: selected lines (summary, actor, technique, CVE and indicator lines); hash tables cut to a few rows"
+    },
+    {
+      "source_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa22-152a",
+      "licence": "US Government work (17 U.S.C. 105: no US copyright in works of federal employees). Excerpted text only.",
+      "kind": "advisory",
+      "id": "aa22-152a",
+      "file": "aa22-152a.txt",
+      "retrieved": "2026-12-21",
+      "trimmed": "Excerpt: selected lines (summary, actor, technique, CVE and indicator lines); hash tables cut to a few rows"
+    },
+    {
+      "source_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa22-174a",
+      "licence": "US Government work (17 U.S.C. 105: no US copyright in works of federal employees). Excerpted text only.",
+      "kind": "advisory",
+      "id": "aa22-174a",
+      "file": "aa22-174a.txt",
+      "retrieved": "2026-12-21",
+      "trimmed": "Excerpt: selected lines (summary, actor, technique, CVE and indicator lines); hash tables cut to a few rows"
+    },
+    {
+      "source_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa22-181a",
+      "licence": "US Government work (17 U.S.C. 105: no US copyright in works of federal employees). Excerpted text only.",
+      "kind": "advisory",
+      "id": "aa22-181a",
+      "file": "aa22-181a.txt",
+      "retrieved": "2026-12-21",
+      "trimmed": "Excerpt: selected lines (summary, actor, technique, CVE and indicator lines); hash tables cut to a few rows"
+    },
+    {
+      "source_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa22-257a",
+      "licence": "US Government work (17 U.S.C. 105: no US copyright in works of federal employees). Excerpted text only.",
+      "kind": "advisory",
+      "id": "aa22-257a",
+      "file": "aa22-257a.txt",
+      "retrieved": "2026-12-21",
+      "trimmed": "Excerpt: selected lines (summary, actor, technique, CVE and indicator lines); hash tables cut to a few rows"
+    },
+    {
+      "source_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa22-279a",
+      "licence": "US Government work (17 U.S.C. 105: no US copyright in works of federal employees). Excerpted text only.",
+      "kind": "advisory",
+      "id": "aa22-279a",
+      "file": "aa22-279a.txt",
+      "retrieved": "2026-12-21",
+      "trimmed": "Excerpt: selected lines (summary, actor, technique, CVE and indicator lines); hash tables cut to a few rows"
+    },
+    {
+      "source_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa22-320a",
+      "licence": "US Government work (17 U.S.C. 105: no US copyright in works of federal employees). Excerpted text only.",
+      "kind": "advisory",
+      "id": "aa22-320a",
+      "file": "aa22-320a.txt",
+      "retrieved": "2026-12-21",
+      "trimmed": "Excerpt: selected lines (summary, actor, technique, CVE and indicator lines); hash tables cut to a few rows"
+    },
+    {
+      "source_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa22-335a",
+      "licence": "US Government work (17 U.S.C. 105: no US copyright in works of federal employees). Excerpted text only.",
+      "kind": "advisory",
+      "id": "aa22-335a",
+      "file": "aa22-335a.txt",
+      "retrieved": "2026-12-21",
+      "trimmed": "Excerpt: selected lines (summary, actor, technique, CVE and indicator lines); hash tables cut to a few rows"
+    },
+    {
+      "source_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa23-061a",
+      "licence": "US Government work (17 U.S.C. 105: no US copyright in works of federal employees). Excerpted text only.",
+      "kind": "advisory",
+      "id": "aa23-061a",
+      "file": "aa23-061a.txt",
+      "retrieved": "2026-12-21",
+      "trimmed": "Excerpt: selected lines (summary, actor, technique, CVE and indicator lines); hash tables cut to a few rows"
+    },
+    {
+      "source_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa23-074a",
+      "licence": "US Government work (17 U.S.C. 105: no US copyright in works of federal employees). Excerpted text only.",
+      "kind": "advisory",
+      "id": "aa23-074a",
+      "file": "aa23-074a.txt",
+      "retrieved": "2026-12-21",
+      "trimmed": "Excerpt: selected lines (summary, actor, technique, CVE and indicator lines); hash tables cut to a few rows"
+    },
+    {
+      "source_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa23-131a",
+      "licence": "US Government work (17 U.S.C. 105: no US copyright in works of federal employees). Excerpted text only.",
+      "kind": "advisory",
+      "id": "aa23-131a",
+      "file": "aa23-131a.txt",
+      "retrieved": "2026-12-21",
+      "trimmed": "Excerpt: selected lines (summary, actor, technique, CVE and indicator lines); hash tables cut to a few rows"
+    },
+    {
+      "source_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa23-144a",
+      "licence": "US Government work (17 U.S.C. 105: no US copyright in works of federal employees). Excerpted text only.",
+      "kind": "advisory",
+      "id": "aa23-144a",
+      "file": "aa23-144a.txt",
+      "retrieved": "2026-12-21",
+      "trimmed": "Excerpt: selected lines (summary, actor, technique, CVE and indicator lines); hash tables cut to a few rows"
+    },
+    {
+      "source_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa23-158a",
+      "licence": "US Government work (17 U.S.C. 105: no US copyright in works of federal employees). Excerpted text only.",
+      "kind": "advisory",
+      "id": "aa23-158a",
+      "file": "aa23-158a.txt",
+      "retrieved": "2026-12-21",
+      "trimmed": "Excerpt: selected lines (summary, actor, technique, CVE and indicator lines); hash tables cut to a few rows"
+    },
+    {
+      "source_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa23-187a",
+      "licence": "US Government work (17 U.S.C. 105: no US copyright in works of federal employees). Excerpted text only.",
+      "kind": "advisory",
+      "id": "aa23-187a",
+      "file": "aa23-187a.txt",
+      "retrieved": "2026-12-21",
+      "trimmed": "Excerpt: selected lines (summary, actor, technique, CVE and indicator lines); hash tables cut to a few rows"
+    },
+    {
+      "source_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa24-016a",
+      "licence": "US Government work (17 U.S.C. 105: no US copyright in works of federal employees). Excerpted text only.",
+      "kind": "advisory",
+      "id": "aa24-016a",
+      "file": "aa24-016a.txt",
+      "retrieved": "2026-12-21",
+      "trimmed": "Excerpt: selected lines (summary, actor, technique, CVE and indicator lines); hash tables cut to a few rows"
+    },
+    {
+      "source_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa24-038a",
+      "licence": "US Government work (17 U.S.C. 105: no US copyright in works of federal employees). Excerpted text only.",
+      "kind": "advisory",
+      "id": "aa24-038a",
+      "file": "aa24-038a.txt",
+      "retrieved": "2026-12-21",
+      "trimmed": "Excerpt: selected lines (summary, actor, technique, CVE and indicator lines); hash tables cut to a few rows"
+    },
+    {
+      "source_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa24-060a",
+      "licence": "US Government work (17 U.S.C. 105: no US copyright in works of federal employees). Excerpted text only.",
+      "kind": "advisory",
+      "id": "aa24-060a",
+      "file": "aa24-060a.txt",
+      "retrieved": "2026-12-21",
+      "trimmed": "Excerpt: selected lines (summary, actor, technique, CVE and indicator lines); hash tables cut to a few rows"
+    },
+    {
+      "source_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa24-109a",
+      "licence": "US Government work (17 U.S.C. 105: no US copyright in works of federal employees). Excerpted text only.",
+      "kind": "advisory",
+      "id": "aa24-109a",
+      "file": "aa24-109a.txt",
+      "retrieved": "2026-12-21",
+      "trimmed": "Excerpt: selected lines (summary, actor, technique, CVE and indicator lines); hash tables cut to a few rows"
+    },
+    {
+      "source_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa24-207a",
+      "licence": "US Government work (17 U.S.C. 105: no US copyright in works of federal employees). Excerpted text only.",
+      "kind": "advisory",
+      "id": "aa24-207a",
+      "file": "aa24-207a.txt",
+      "retrieved": "2026-12-21",
+      "trimmed": "Excerpt: selected lines (summary, actor, technique, CVE and indicator lines); hash tables cut to a few rows"
+    },
+    {
+      "source_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa25-022a",
+      "licence": "US Government work (17 U.S.C. 105: no US copyright in works of federal employees). Excerpted text only.",
+      "kind": "advisory",
+      "id": "aa25-022a",
+      "file": "aa25-022a.txt",
+      "retrieved": "2026-12-21",
+      "trimmed": "Excerpt: selected lines (summary, actor, technique, CVE and indicator lines); hash tables cut to a few rows"
+    },
+    {
+      "source_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa26-222a",
+      "licence": "US Government work (17 U.S.C. 105: no US copyright in works of federal employees). Excerpted text only.",
+      "kind": "advisory",
+      "id": "aa26-222a",
+      "file": "aa26-222a.txt",
+      "retrieved": "2026-12-21",
+      "trimmed": "Excerpt: selected lines (summary, actor, technique, CVE and indicator lines); hash tables cut to a few rows"
+    },
+    {
+      "source_url": "https://www.cisa.gov/news-events/analysis-reports/ar20-303a",
+      "licence": "US Government work (17 U.S.C. 105: no US copyright in works of federal employees). Excerpted text only.",
+      "kind": "malware-analysis-report",
+      "id": "ar20-303a",
+      "file": "ar20-303a.txt",
+      "retrieved": "2026-12-21",
+      "trimmed": "Excerpt: selected lines (summary, actor, technique, CVE and indicator lines); hash tables cut to a few rows"
+    },
+    {
+      "source_url": "https://www.cisa.gov/news-events/analysis-reports/ar22-277a",
+      "licence": "US Government work (17 U.S.C. 105: no US copyright in works of federal employees). Excerpted text only.",
+      "kind": "malware-analysis-report",
+      "id": "ar22-277a",
+      "file": "ar22-277a.txt",
+      "retrieved": "2026-12-21",
+      "trimmed": "Excerpt: selected lines (summary, actor, technique, CVE and indicator lines); hash tables cut to a few rows"
+    },
+    {
+      "source_url": "https://github.com/MISP/misp-warninglists/blob/main/lists/public-dns-v6/list.json",
+      "licence": "CC0 1.0 Universal (MISP warninglists)",
+      "kind": "warninglist",
+      "id": "dns-v6",
+      "file": "dns-v6.txt",
+      "retrieved": "2026-12-21",
+      "trimmed": "First eight addresses of the list that are checked here"
+    },
+    {
+      "source_url": "https://services.nvd.nist.gov/rest/json/cves/2.0",
+      "licence": "NVD/CVE descriptions: CVE Terms of Use (royalty-free redistribution licence) and NIST/NVD, a US Government work (17 U.S.C. 105)",
+      "kind": "nvd",
+      "id": "nvd-a",
+      "file": "nvd-a.txt",
+      "retrieved": "2026-12-21",
+      "trimmed": "Descriptions of the listed CVE ids (long ones cut at 600-700 characters)"
+    },
+    {
+      "source_url": "https://services.nvd.nist.gov/rest/json/cves/2.0",
+      "licence": "NVD/CVE descriptions: CVE Terms of Use (royalty-free redistribution licence) and NIST/NVD, a US Government work (17 U.S.C. 105)",
+      "kind": "nvd",
+      "id": "nvd-b",
+      "file": "nvd-b.txt",
+      "retrieved": "2026-12-21",
+      "trimmed": "Descriptions of the listed CVE ids (long ones cut at 600-700 characters)"
+    },
+    {
+      "source_url": "https://services.nvd.nist.gov/rest/json/cves/2.0",
+      "licence": "NVD/CVE descriptions: CVE Terms of Use (royalty-free redistribution licence) and NIST/NVD, a US Government work (17 U.S.C. 105)",
+      "kind": "nvd",
+      "id": "nvd-c",
+      "file": "nvd-c.txt",
+      "retrieved": "2026-12-21",
+      "trimmed": "Descriptions of the listed CVE ids (long ones cut at 600-700 characters)"
+    },
+    {
+      "source_url": "https://services.nvd.nist.gov/rest/json/cves/2.0",
+      "licence": "NVD/CVE descriptions: CVE Terms of Use (royalty-free redistribution licence) and NIST/NVD, a US Government work (17 U.S.C. 105)",
+      "kind": "nvd",
+      "id": "nvd-d",
+      "file": "nvd-d.txt",
+      "retrieved": "2026-12-21",
+      "trimmed": "Descriptions of the listed CVE ids (long ones cut at 600-700 characters)"
+    },
+    {
+      "source_url": "https://services.nvd.nist.gov/rest/json/cves/2.0",
+      "licence": "NVD/CVE descriptions: CVE Terms of Use (royalty-free redistribution licence) and NIST/NVD, a US Government work (17 U.S.C. 105)",
+      "kind": "nvd",
+      "id": "nvd-ipv6-fp",
+      "file": "nvd-ipv6-fp.txt",
+      "retrieved": "2026-12-21",
+      "trimmed": "Descriptions of the listed CVE ids (long ones cut at 600-700 characters)"
+    }
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "actor": [
+    "Silence",
+    "TA505"
+  ],
+  "cve": [
+    "CVE-2023-0669",
+    "CVE-2023-34362"
+  ],
+  "domain": [
+    "rsv-box.com",
+    "support-mult.com"
+  ],
+  "email": [
+    "unlock@rsv-box.com",
+    "unlock@support-mult.com"
+  ],
+  "filename": [
+    "human2.aspx"
+  ],
+  "md5": [
+    "44ce8556f798b7f6a7574148b679c643",
+    "44d8e68c7c4e04ed3adacb5a88450552",
+    "a85299f78ab5dd05e7f0f11ecea165ea",
+    "b69e23cd45c8ac71652737ef44e15a34"
+  ],
+  "sha256": [
+    "3a977446ed70b02864ef8cfa3135d8b134c93ef868a4cc0aa5d3c2a74545725b",
+    "c58c2c2ea608c83fad9326055a8271d47d8246dc9cb401e420c0971c67e19cbf"
+  ],
+  "technique": [
+    "T1018",
+    "T1055",
+    "T1071",
+    "T1105",
+    "T1113",
+    "T1505.003"
+  ]
+}

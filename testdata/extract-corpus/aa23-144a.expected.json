@@ -1,0 +1,29 @@
+{
+  "filename": [
+    "cisco_up.exe",
+    "cl64.exe",
+    "cmd.exe",
+    "ntdsutil.exe",
+    "secretsdump.py",
+    "vm3dservice.exe"
+  ],
+  "filepath": [
+    "\\\\127.0.0.1\\admin$",
+    "c:\\users\\public",
+    "c:\\windows\\temp",
+    "c:\\windows\\temp\\mcafee_logs",
+    "c:\\windows\\temp\\pro",
+    "c:\\windows\\temp\\tmp"
+  ],
+  "location": [
+    "china",
+    "united states"
+  ],
+  "technique": [
+    "T1003.003",
+    "T1047",
+    "T1059.003",
+    "T1082",
+    "T1090"
+  ]
+}

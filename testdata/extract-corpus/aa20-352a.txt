@@ -1,0 +1,34 @@
+Archived Content
+In an effort to keep CISA.gov current, the archive contains outdated information that may not reflect current policy or programs.
+Cybersecurity Advisory
+Advanced Persistent Threat Compromise of Government Agencies, Critical Infrastructure, and Private Sector Organizations
+Updated April 15, 2021: The U.S. Government attributes this activity to the Russian Foreign Intelligence Service (SVR). Additional information may be found in a statement from the White House. For more information on SolarWinds-related activity, go to
+Orion Platform 2020.2 RC1, version 2020.2.100.12219
+Note (updated January 6, 2021): CISA has evidence that there are initial access vectors other than the SolarWinds Orion platform and has identified legitimate account abuse as one of these vectors (for details refer to Initial Access Vectors section).
+CISA is aware of compromises, which began at least as early as March 2020, at U.S. government agencies, critical infrastructure entities, and private sector organizations by an APT actor. This threat actor has demonstrated sophistication and complex
+(Updated January 6, 2021): CISA is investigating incidents that exhibit adversary TTPs consistent with this activity, including some where victims either do not leverage SolarWinds Orion or where SolarWinds Orion was present but where there was no SolarWinds
+SolarWinds Orion Supply Chain Compromise [T1195.002]
+The threat actor has been observed leveraging a software supply chain compromise of SolarWinds Orion products[2] (see Appendix A). The adversary added a malicious version of the binary solarwinds.orion.core.businesslayer.dll into the SolarWinds software
+Based on coordinated actions by multiple private sector partners, as of December 15, 2020, avsvmcloud[.]com resolves to 20.140.0[.]1, which is an IP address on the Microsoft blocklist. This negates any future use of the implants and would have caused
+FireEye has reported that the adversary is using steganography (Obfuscated Files or Information: Steganography [T1027.003]) to obscure C2 communications.[3] This technique negates many common defensive capabilities in detecting the activity. Note: CISA has
+CISA created Sparrow.ps1[5] to help detect possible compromised accounts and applications in the Azure/M365 environment. Sparrow is intended for use by incident responders and focuses on the narrow scope of user and application activity endemic to identity-
+Query Registry [T1012]
+Obfuscated Files or Information [T1027]
+Obfuscated Files or Information: Steganography [T1027.003]
+Process Discovery [T1057]
+Indicator Removal on Host: File Deletion [T1070.004]
+Application Layer Protocol: Web Protocols [T1071.001]
+Application Layer Protocol: DNS [T1071.004]
+File and Directory Discovery [T1083]
+Ingress Tool Transfer [T1105]
+Data Encoding: Standard Encoding [T1132.001]
+Supply Chain Compromise: Compromise Software Dependencies and Development Tools [T1195.001]
+Supply Chain Compromise: Compromise Software Supply Chain [T1195.002]
+Software Discovery [T1518]
+Software Discovery: Security Software [T1518.001]
+Create or Modify System Process: Windows Service [T1543.003]
+Subvert Trust Controls: Code Signing [T1553.002]
+Dynamic Resolution: Domain Generation Algorithms [T1568.002]
+System Services: Service Execution [T1569.002]
+Compromise Infrastructure [T1584]
+Category 2 includes networks where the presence of the malicious binary has been identified—with or without beaconing to avsvmcloud[.]com. This includes networks that previously utilized affected versions of SolarWinds Orion but where the organization has

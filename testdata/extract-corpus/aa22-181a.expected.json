@@ -1,0 +1,55 @@
+{
+  "domain": [
+    "exoprints.com",
+    "exorints.com",
+    "fanbridges.com",
+    "faneridges.com",
+    "imfoodst.com",
+    "itwgset.com",
+    "keem.ne",
+    "novibmaker.com",
+    "securycasts.com",
+    "wyseil.com",
+    "ypsotecs.com"
+  ],
+  "email": [
+    "rewmiller-1974@protonmail.com",
+    "rpd@keemail.me",
+    "soterissylla@wyseil.com",
+    "support@exoprints.com",
+    "support@exorints.com",
+    "support@fanbridges.com",
+    "support@faneridges.com",
+    "support@imfoodst.com",
+    "support@itwgset.com",
+    "support@novibmaker.com",
+    "support@securycasts.com",
+    "support@ypsotecs.com",
+    "traceytevin@protonmail.com",
+    "unlock_file@aol.com",
+    "unlock_file@outlook.com",
+    "unlockfile@cock.li",
+    "unlockmeplease@airmail.cc",
+    "unlockmeplease@protonmail.com",
+    "willyhill1960@protonmail.com",
+    "willyhill1960@tutanota.com",
+    "zlo@keem.ne",
+    "zlo@keemail.me",
+    "zlo@tfwno.gf"
+  ],
+  "filename": [
+    "n.exe",
+    "svhost.exe",
+    "svhostt.exe"
+  ],
+  "filepath": [
+    "%appdata%\\roaming"
+  ],
+  "technique": [
+    "T1059.001",
+    "T1133",
+    "T1486",
+    "T1490",
+    "T1562.009"
+  ]
+}

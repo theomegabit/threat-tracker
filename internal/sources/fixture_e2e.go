@@ -500,3 +500,7 @@ func serveWildcardDNS(ip net.IP) {
 		_, _ = pc.WriteTo(reply, from)
 	}
 }
+
+// ServeWildcardDNS answers every A query with ip, on UDP port 53, for other
+// end-to-end fixtures (compiled only with the e2e build tag).
+func ServeWildcardDNS(ip net.IP) { serveWildcardDNS(ip) }

@@ -18,6 +18,7 @@ type Config struct {
 	Secrets      Secrets      `yaml:"secrets" json:"secrets" jsonschema:"description=Where secret values live and how they are sealed"`
 	Network      Network      `yaml:"network" json:"network" jsonschema:"description=Egress allowlist"`
 	Retention    Retention    `yaml:"retention" json:"retention" jsonschema:"description=How long collected data is kept"`
+	Extraction   Extraction   `yaml:"extraction" json:"extraction" jsonschema:"description=Extraction of CVEs techniques actors and IOCs"`
 	Grouping     Grouping     `yaml:"grouping" json:"grouping" jsonschema:"description=How items are grouped in the list views"`
 	Appearance   Appearance   `yaml:"appearance" json:"appearance" jsonschema:"description=UI theme"`
 	Watchlist    Watchlist    `yaml:"watchlist" json:"watchlist" jsonschema:"description=Keywords vendors products CVEs and actors to flag"`

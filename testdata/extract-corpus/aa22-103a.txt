@@ -1,0 +1,34 @@
+Archived Content
+In an effort to keep CISA.gov current, the archive contains outdated information that may not reflect current policy or programs.
+Cybersecurity Advisory
+APT Cyber Tools Targeting ICS/SCADA Devices
+• Leverage a properly installed continuous OT monitoring solution to log and alert on malicious indicators and behaviors.
+In addition, the APT actors can use a tool that installs and exploits a known-vulnerable ASRock-signed motherboard driver, AsrDrv103.sys, exploiting CVE-2020-15368 to execute malicious code in the Windows kernel. Successful deployment of this tool can allow
+Leverage a continuous OT monitoring solution to alert on malicious indicators and behaviors, watching internal systems and communications for known hostile actions and lateral movement. For enhanced network visibility to potentially identify abnormal traffic,
+Command-Line Interface [T0807]
+Scripting [T0853]
+Modify Program [T0889]
+System Firmware [T0857]
+Valid Accounts [T0859]
+Remote System Discovery [T0846]
+Remote System Information Discovery [T0888]
+Default Credentials [T0812]
+Program Download [T0843]
+Valid Accounts [T0859]
+Monitor Process State [T0801]
+Program Upload [T0845]
+Monitor Process State [T0801]
+Commonly Used Port [T0885]
+Standard Application Layer Protocol [T0869]
+Block Reporting Message [T0804]
+Block Command Message [T0803]
+Denial of Service [T0814]
+Data Destruction [T0809]
+Device Restart/Shutdown [T0816]
+System Firmware [T0857]
+Modify Parameter [T0836]
+Unauthorized Command Message [T0855]
+Denial of Control [T0813]
+Denial of View [T0815]
+Loss of Availability [T0826]
+Loss of Control [T0827]

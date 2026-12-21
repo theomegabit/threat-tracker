@@ -1,0 +1,43 @@
+Archived Content
+In an effort to keep CISA.gov current, the archive contains outdated information that may not reflect current policy or programs.
+Analysis Report
+MAR-10365227-1.v1 - Impacket
+CISA analyzed 19 files associated with CovalentStealer malware. The files are designed to identify file shares on a system, categorize the files, and upload the files to a remote server. The files include two configurations that specifically target the
+09605981a072c604e6ef9ad2dd7d2a78b48b07ee3339589bfcf0a466a9190904 (msexch.log)
+0b01f392fa030be1ddd549fb79cf280d2a2c745578a56fedd4cb5e9438ae72cb (ntstatus.bat)
+0b7d15968d44710b3e7f153c04b5038d03900a6685643bc8efe688c4d5a5deab (ntstatus_temp.log)
+157a0ffd18e05bfd90a4ec108e5458cbde01015e3407b3964732c9d4ceb71656 (ntstatus.exe)
+25afc6741abfa27f5b50844331772466182ebe3f74bc84f911314d1a68c62cb2 (mqsvn.ini)
+30191b3badf3cdbc65d0ffeb68e0f26cef10a41037351b0f562ab52fce7432cc (msexch.exe)
+onedrv.exe
+ClientUploader.exe
+ClientUploader.exe
+1.0.0.0
+This file has been identified as CovalentStealer malware. The actor utilized code from several open source projects, including ClientUploader. The retained the internal name "ClientUploader.exe". The program is a file management system that is capable of
+The file contains paths to two archives targeted by the attacker. The file includes the IP address of the server, stolen credential information, and a key to encrypt the uploaded data. NOTE: The decrypted configuration contains confidential client information
+ntstatus.exe
+AppStorage.exe
+AppStorage.exe
+1.0.0.0
+result.exe
+ClientUploader.exe
+ClientUploader.exe
+1.0.0.0
+File Archive. – This function verifies the size of the file and disposition before compressing the file.
+The file contains multiple paths to archives targeted by the attacker. The file includes the IP address of the server, stolen credential information, and a key to encrypt the uploaded data. NOTE: The decrypted configuration contains confidential client
+ntstatus.bat
+mqsvn.exe
+AppVClient.exe
+AppVClient.exe
+FileContainer.FileArchive<Add>
+The file contains a path to an archive targeted by the attacker. The file includes the AES-256-CBC key 1khvo39Q2evpi**&R$*^Rjhko8tve2b7 that is used to encrypt the harvested documents before they are uploaded to the Internet.
+msexch.exe
+806998079c80f53afae3b0366bac1479
+MD5_1 = "806998079c80f53afae3b0366bac1479"
+6b81a95076cc3d6f6dff7d32afa3b7e2
+9f7378da13ca1da75e12e536c8e2dc4cd2236489
+1dad19123564d7d02c3259ab4b06c90181dc4b37
+f179fcc4c41ca5cb443551f88a1074d5176d33f4
+3d592a606426386fa5f1224c7d3f82f31f5a4d23f9c67422d774e080725bc5698e7786407863dd50d7172e814871bdfabbbe6dce9545733d995ddd892249ba22
+1d262f06881516ca2274d8fb18bcb4bcf9c0b3229370b0609f3803f356a676b1149e22da6a33957862d8470a8531d9719af07bd75379df2ca29e373604fb32cb
+237baa401e0c52ca816cebafa5abf088e9a757f4da452e97210a1fe8eda8c0adc67aa19cacd662dcc98f5bd355d679fb096ff4e97cd54e16c199c66946d65a5e
