@@ -41,6 +41,9 @@ func (s *Service) routes() {
 	s.route("POST /api/sources/{id}/enable", "full", func(q *request) { q.enableSource(true) })
 	s.route("POST /api/sources/{id}/disable", "full", func(q *request) { q.enableSource(false) })
 	s.route("POST /api/sources/{id}/poll", "full", (*request).pollSource)
+	s.route("GET /api/dashboards", "full", (*request).getDashboards)
+	s.route("PUT /api/dashboards", "full", (*request).putDashboards)
+	s.route("PUT /api/appearance", "full", (*request).putAppearance)
 }
 func (q *request) setupAccount() {
 	var input struct {

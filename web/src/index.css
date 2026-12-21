@@ -1,21 +1,44 @@
 /* Plain CSS only: the served CSP allows `style-src 'self'` and no inline styles. */
 
 :root {
-  color-scheme: light dark;
-
-  --tt-bg: #f6f6f4;
+  color-scheme: light;
+  --tt-bg: #f4f5f7;
+  --tt-surface: #ffffff;
   --tt-fg: #16181d;
   --tt-muted: #5a6069;
-  --tt-accent: #7a1f1f;
+  --tt-line: #d5d9df;
+  --tt-accent: #8a1f1f;
+  --tt-accent-fg: #ffffff;
+  --tt-danger: #a11a1a;
+  --tt-focus: #1d4ed8;
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
     --tt-bg: #101216;
+    --tt-surface: #181b21;
     --tt-fg: #e8eaee;
     --tt-muted: #9aa2ad;
+    --tt-line: #2c313a;
     --tt-accent: #f0837f;
+    --tt-accent-fg: #1a0d0d;
+    --tt-danger: #ff8d87;
+    --tt-focus: #8fb4ff;
   }
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --tt-bg: #101216;
+  --tt-surface: #181b21;
+  --tt-fg: #e8eaee;
+  --tt-muted: #9aa2ad;
+  --tt-line: #2c313a;
+  --tt-accent: #f0837f;
+  --tt-accent-fg: #1a0d0d;
+  --tt-danger: #ff8d87;
+  --tt-focus: #8fb4ff;
 }
 
 *,
@@ -34,38 +57,262 @@ body {
   min-height: 100vh;
   background-color: var(--tt-bg);
   color: var(--tt-fg);
-  font-family:
-    system-ui,
-    -apple-system,
-    'Segoe UI',
-    Roboto,
-    sans-serif;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
 
-.app {
+main {
+  padding: 1rem;
+}
+
+h1,
+h2 {
+  margin: 0 0 0.5rem;
+}
+
+button,
+select,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  background: var(--tt-surface);
+  border: 1px solid var(--tt-line);
+  border-radius: 6px;
+  padding: 0.3rem 0.7rem;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+button.primary {
+  background: var(--tt-accent);
+  border-color: var(--tt-accent);
+  color: var(--tt-accent-fg);
+}
+
+button.danger {
+  border-color: var(--tt-danger);
+  color: var(--tt-danger);
+}
+
+input,
+select {
+  background: var(--tt-surface);
+  border: 1px solid var(--tt-line);
+  border-radius: 6px;
+  padding: 0.25rem 0.5rem;
+}
+
+:focus-visible {
+  outline: 2px solid var(--tt-focus);
+  outline-offset: 2px;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.5rem 1rem;
+  background: var(--tt-surface);
+  border-bottom: 1px solid var(--tt-line);
+}
+
+.brand {
+  margin: 0;
+  font-size: 1.15rem;
+  color: var(--tt-accent);
+  letter-spacing: -0.01em;
+}
+
+.views {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.nav {
+  border-color: transparent;
+  background: transparent;
+}
+
+.nav[aria-current='page'] {
+  border-color: var(--tt-accent);
+  font-weight: 600;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.account-menu {
+  position: relative;
+}
+
+.menu {
+  position: absolute;
+  right: 0;
+  top: 110%;
+  z-index: 20;
   display: flex;
   flex-direction: column;
+  gap: 0.25rem;
+  min-width: 12rem;
+  padding: 0.4rem;
+  background: var(--tt-surface);
+  border: 1px solid var(--tt-line);
+  border-radius: 8px;
+}
+
+.notice {
+  margin: 0.5rem 1rem 0;
+  padding: 0.5rem 0.75rem;
+  background: var(--tt-surface);
+  border: 1px solid var(--tt-accent);
+  border-radius: 6px;
+}
+
+.content {
+  max-width: 1600px;
+  margin: 0 auto;
+}
+
+.panel {
+  margin: 0.75rem 0;
+  padding: 0.75rem 1rem;
+  background: var(--tt-surface);
+  border: 1px solid var(--tt-line);
+  border-radius: 8px;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
+  gap: 0.5rem;
+}
+
+.tabbar {
+  display: flex;
+  align-items: center;
   gap: 0.75rem;
-  min-height: 100vh;
-  padding: 2rem;
-  text-align: center;
+  border-bottom: 1px solid var(--tt-line);
+  padding-bottom: 0.5rem;
 }
 
-.app__title {
-  margin: 0;
-  font-size: 2.5rem;
-  font-weight: 650;
-  letter-spacing: -0.02em;
-  color: var(--tt-accent);
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  flex: 1;
 }
 
-.app__note {
+.tab[aria-selected='true'] {
+  background: var(--tt-accent);
+  border-color: var(--tt-accent);
+  color: var(--tt-accent-fg);
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0.6rem 0;
+}
+
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.catalog {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: 0.5rem;
   margin: 0;
-  max-width: 32ch;
+  padding: 0;
+  list-style: none;
+}
+
+.catalog button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  height: 100%;
+  text-align: left;
+}
+
+.catalog span {
   color: var(--tt-muted);
-  font-size: 1rem;
+  font-size: 0.85rem;
+}
+
+.grid {
+  min-height: 6rem;
+}
+
+.grid.editing {
+  outline: 1px dashed var(--tt-line);
+  outline-offset: 4px;
+}
+
+.empty {
+  color: var(--tt-muted);
+}
+
+.widget {
+  display: flex;
+  flex-direction: column;
+  background: var(--tt-surface);
+  border: 1px solid var(--tt-line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.widget-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0.6rem;
+  border-bottom: 1px solid var(--tt-line);
+}
+
+.widget-handle {
+  cursor: grab;
+  background: color-mix(in srgb, var(--tt-accent) 10%, var(--tt-surface));
+}
+
+.widget-title {
+  flex: 1;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chip {
+  font-size: 0.75rem;
+  color: var(--tt-muted);
+  border: 1px solid var(--tt-line);
+  border-radius: 999px;
+  padding: 0 0.5rem;
+}
+
+.widget-body {
+  margin: 0;
+  padding: 0.6rem;
+  color: var(--tt-muted);
+  font-size: 0.9rem;
+}
+
+.react-grid-item.react-grid-placeholder {
+  background: var(--tt-accent);
 }

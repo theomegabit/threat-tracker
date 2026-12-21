@@ -8,9 +8,11 @@ import (
 	"net/url"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/santhosh-tekuri/jsonschema/v6/kind"
@@ -391,6 +393,7 @@ func semanticIssues(c *Config) []Issue {
 	issues = append(issues, iocProviderIssues(&c.IOCTracker.Providers)...)
 	issues = append(issues, llmIssues(&c.LLM)...)
 	issues = append(issues, dashboardIssues(c.Dashboards)...)
+	issues = append(issues, appearanceIssues(c.Appearance)...)
 
 	for _, ref := range Refs(c) {
 		switch {
@@ -821,9 +824,14 @@ func llmIssues(l *LLM) []Issue {
 	return issues
 }
 
-// dashboardIssues checks tab and widget ids and their uniqueness.
+// dashboardIssues checks tab and widget ids and their uniqueness, and bounds
+// the size of what a tab or widget may hold. The same checks apply to a hand
+// edit and to a save from the UI (both go through Validate).
 func dashboardIssues(dashboards []Dashboard) []Issue {
 	var issues []Issue
+	if len(dashboards) > MaxDashboardTabs {
+		issues = append(issues, Issue{Path: "dashboards", Message: fmt.Sprintf("at most %d tabs are allowed", MaxDashboardTabs)})
+	}
 	seenTabs := map[string]int{}
 	for i, d := range dashboards {
 		prefix := fmt.Sprintf("dashboards[%d]", i)
@@ -836,6 +844,12 @@ func dashboardIssues(dashboards []Dashboard) []Issue {
 			} else {
 				seenTabs[d.ID] = i
 			}
+		}
+		if n := utf8.RuneCountInString(strings.TrimSpace(d.Name)); n == 0 || utf8.RuneCountInString(d.Name) > MaxDashboardNameLen {
+			issues = append(issues, Issue{Path: prefix + ".name", Message: fmt.Sprintf("name must be 1 to %d characters", MaxDashboardNameLen)})
+		}
+		if len(d.Widgets) > MaxWidgetsPerTab {
+			issues = append(issues, Issue{Path: prefix + ".widgets", Message: fmt.Sprintf("at most %d widgets are allowed in a tab", MaxWidgetsPerTab)})
 		}
 		seenWidgets := map[string]int{}
 		for j, w := range d.Widgets {
@@ -850,9 +864,71 @@ func dashboardIssues(dashboards []Dashboard) []Issue {
 					seenWidgets[w.ID] = j
 				}
 			}
+			if !slices.Contains(WidgetTypes, w.Type) {
+				issues = append(issues, Issue{Path: wprefix + ".type", Message: fmt.Sprintf("type %q must be one of %s", w.Type, strings.Join(WidgetTypes, ", "))})
+			}
+			if utf8.RuneCountInString(w.Title) > MaxWidgetTitleLen {
+				issues = append(issues, Issue{Path: wprefix + ".title", Message: fmt.Sprintf("title must be at most %d characters", MaxWidgetTitleLen)})
+			}
+			if msg := filterIssue(w.Filters, 1); msg != "" {
+				issues = append(issues, Issue{Path: wprefix + ".filters", Message: msg})
+			}
+			for name, pos := range map[string]*GridPos{"lg": w.Layout.LG, "md": w.Layout.MD, "sm": w.Layout.SM} {
+				if pos == nil {
+					continue
+				}
+				if pos.X < 0 || pos.Y < 0 || pos.W < 1 || pos.H < 1 || pos.X > MaxGridX || pos.W > MaxGridX || pos.Y > MaxGridY || pos.H > MaxGridH {
+					issues = append(issues, Issue{Path: wprefix + ".layout." + name, Message: fmt.Sprintf("x and y must be at least 0, w and h at least 1, and x, w at most %d, y at most %d, h at most %d", MaxGridX, MaxGridY, MaxGridH)})
+				}
+			}
 		}
 	}
 	return issues
+}
+
+// filterIssue bounds a widget's filter map: how deep it nests and how many
+// keys one level holds. It returns "" when the map is within bounds.
+func filterIssue(v any, depth int) string {
+	if depth > MaxFilterDepth+1 {
+		return fmt.Sprintf("filters may nest at most %d levels", MaxFilterDepth)
+	}
+	switch t := v.(type) {
+	case map[string]any:
+		if len(t) > MaxFilterKeys {
+			return fmt.Sprintf("a filter level may hold at most %d keys", MaxFilterKeys)
+		}
+		for k, x := range t {
+			if len(k) > MaxFilterKeyLen {
+				return fmt.Sprintf("a filter key may be at most %d characters", MaxFilterKeyLen)
+			}
+			if msg := filterIssue(x, depth+1); msg != "" {
+				return msg
+			}
+		}
+	case []any:
+		if len(t) > MaxFilterKeys {
+			return fmt.Sprintf("a filter list may hold at most %d values", MaxFilterKeys)
+		}
+		for _, x := range t {
+			if msg := filterIssue(x, depth+1); msg != "" {
+				return msg
+			}
+		}
+	case string:
+		if len(t) > MaxFilterString {
+			return fmt.Sprintf("a filter value may be at most %d bytes", MaxFilterString)
+		}
+	}
+	return ""
+}
+
+// appearanceIssues checks the theme (the JSON Schema has the same enum).
+func appearanceIssues(a Appearance) []Issue {
+	switch a.Theme {
+	case "", "light", "dark", "auto":
+		return nil
+	}
+	return []Issue{{Path: "appearance.theme", Message: fmt.Sprintf("theme %q must be light, dark or auto", a.Theme)}}
 }
 
 func validID(s string) bool {
