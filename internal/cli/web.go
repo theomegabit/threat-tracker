@@ -222,6 +222,14 @@ func runWeb(logger *slog.Logger) int {
 				return
 			}
 		}
+		// The item pages (/items, /items/{id}) are routes of the single-page
+		// app: the browser loads the same index page and the app reads the URL.
+		if r.URL.Path == "/items" || strings.HasPrefix(r.URL.Path, "/items/") {
+			page := r.Clone(r.Context())
+			page.URL.Path = "/"
+			files.ServeHTTP(w, page)
+			return
+		}
 		if r.URL.Path != "/" {
 			info, statErr := fs.Stat(dist, strings.TrimPrefix(r.URL.Path, "/"))
 			if statErr != nil || info.IsDir() {

@@ -1,0 +1,32 @@
+/* Plain CSS only: the served CSP allows `style-src 'self'` and no inline styles. */
+.drawer-backdrop { position: fixed; inset: 0; z-index: 29; background: color-mix(in srgb, var(--tt-bg) 60%, transparent); }
+.drawer { position: fixed; top: 0; right: 0; bottom: 0; z-index: 30; width: min(46rem, 100vw); overflow: auto; padding: 0.75rem 1rem 2rem; background: var(--tt-surface); color: var(--tt-fg); border-left: 1px solid var(--tt-line); }
+.drawer:focus { outline: none; }
+.drawer-bar { position: sticky; top: 0; padding-bottom: 0.5rem; background: var(--tt-surface); }
+.item-page { max-width: 60rem; margin: 0 auto; }
+.item-title { font-size: 1.3rem; overflow-wrap: anywhere; }
+.item-title a { color: var(--tt-accent); }
+.domain { font-size: 0.9rem; font-weight: 400; color: var(--tt-muted); }
+.item-section { margin: 1rem 0; padding-top: 0.5rem; border-top: 1px solid var(--tt-line); }
+.item-section h3 { margin: 0 0 0.4rem; font-size: 1rem; }
+.item-actions { margin: 0.5rem 0; }
+.ioc-meta { color: var(--tt-muted); font-size: 0.85rem; margin-right: 0.6rem; }
+.summary { overflow-wrap: anywhere; }
+.llm-summary { margin-top: 0.5rem; padding: 0.4rem 0.6rem; border: 1px dashed var(--tt-accent); border-radius: 6px; }
+.chip.llm { color: var(--tt-accent); border-color: var(--tt-accent); }
+.chip.kev { color: var(--tt-danger); border-color: var(--tt-danger); }
+.plain { list-style: none; margin: 0; padding: 0; }
+.plain li { margin: 0.35rem 0; }
+.cve { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.5rem; }
+.linklike { background: none; border: none; padding: 0; color: var(--tt-accent); text-align: left; text-decoration: underline; }
+.ioc-line { display: block; width: 100%; text-align: left; font-weight: 600; }
+.ioc-line-static { margin: 0; font-weight: 600; }
+.ioc-panel { margin-top: 0.5rem; }
+.ioc-group h4 { margin: 0.8rem 0 0.3rem; }
+.ioc-list { list-style: none; margin: 0; padding: 0; }
+.ioc { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.5rem; padding: 0.3rem 0; border-bottom: 1px solid var(--tt-line); }
+.ioc-value { overflow-wrap: anywhere; user-select: all; }
+.ioc-actions { display: inline-flex; flex-wrap: wrap; gap: 0.3rem; }
+.ioc-status { color: var(--tt-muted); }
+.watch { color: var(--tt-accent); font-weight: 600; }
+.tt-copy-buffer { position: fixed; left: -9999px; top: 0; width: 1px; height: 1px; opacity: 0; }

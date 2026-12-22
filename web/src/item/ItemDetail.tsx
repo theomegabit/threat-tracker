@@ -1,0 +1,96 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { api } from '../api'
+import { broken } from './broken'
+import IocSection from './IocSection'
+import SafeHtml from './SafeHtml'
+import type { ItemCVE, ItemDetail as Detail, Marks } from './types'
+import './item.css'
+
+const when = (t: string | null) => (t ? <time dateTime={t}>{new Date(t).toLocaleString()}</time> : <span>unknown</span>)
+const num = (n: number | null, d = 1) => (n === null ? '–' : n.toFixed(d))
+/** A feed's link is untrusted: only http(s) is ever made a link. */
+const webUrl = (u: string | null) => (u !== null && /^https?:\/\//i.test(u) ? u : null)
+
+function Vulnerability({ c }: { c: ItemCVE }) {
+  return <li className="cve" data-cve={c.id}>
+    <strong>{c.id}</strong>
+    {c.kev && <span className="chip kev">KEV{c.kev_added_at ? ` since ${new Date(c.kev_added_at).toLocaleDateString()}` : ''}</span>}
+    {c.severity && <span className="chip">{c.severity}</span>}
+    <span className="ioc-meta">CVSS v3 {num(c.cvss_v3)} · v4 {num(c.cvss_v4)} · EPSS {c.epss === null ? '–' : `${(c.epss * 100).toFixed(1)}%`}{c.epss_percentile !== null && ` (percentile ${(c.epss_percentile * 100).toFixed(0)})`}</span>
+    {c.cwe.length > 0 && <span className="ioc-meta">CWE {c.cwe.join(', ')}</span>}
+    {c.vendors.length > 0 && <span className="ioc-meta">Vendors: {c.vendors.join(', ')}</span>}
+    {c.products.length > 0 && <span className="ioc-meta">Products: {c.products.join(', ')}</span>}
+  </li>
+}
+
+/** ItemDetailView is the item of design §8.4, in the drawer and on the full page. onOpen opens another item (the "also reported by" list). */
+export default function ItemDetailView({ id, onOpen }: { id: number; onOpen: (id: number) => void }) {
+  const client = useQueryClient()
+  const query = useQuery({ queryKey: ['item', id], queryFn: () => api<Detail>(`items/${id}`) })
+  const save = useMutation({
+    mutationFn: (m: Partial<Marks>) => api<Marks>(`items/${id}/marks`, 'PUT', m),
+    onSuccess: marks => {
+      client.setQueryData<Detail>(['item', id], d => (d ? { ...d, marks } : d))
+      void client.invalidateQueries({ queryKey: ['items-list'] })
+    },
+  })
+  if (query.isError) return <p role="alert">This item could not be loaded: {(query.error as Error).message}. <button onClick={() => void query.refetch()}>Retry</button></p>
+  const item = query.data
+  if (!item) return <p>Loading…</p>
+  const href = webUrl(item.canonical_url)
+  const showLLM = item.summary_llm?.llm === true || broken('llm-marker-always')
+  return <article className="item" aria-label="Item detail" data-item={item.id}>
+    <header>
+      <h2 className="item-title">
+        {href ? <a href={href} target="_blank" rel={broken('title-rel') ? 'noreferrer' : 'noopener noreferrer'}>{item.title}</a> : item.title}
+        {href && item.domain && <span className="domain"> ({item.domain})</span>}
+      </h2>
+      <p className="ioc-meta">{item.source.name} · trust {item.source.trust}/5 · published {when(item.published_at)} · fetched {when(item.fetched_at)}</p>
+    </header>
+    <div className="row item-actions" role="group" aria-label="Item actions">
+      <button disabled title="Coming with the watchlist settings">Add to watchlist</button>
+      <button aria-pressed={item.marks.read} disabled={save.isPending} onClick={() => save.mutate({ read: !item.marks.read })}>{item.marks.read ? 'Mark as unread' : 'Mark as read'}</button>
+      <button aria-pressed={item.marks.hidden} disabled={save.isPending} onClick={() => save.mutate({ hidden: !item.marks.hidden })}>{item.marks.hidden ? 'Unhide' : 'Hide'}</button>
+      {save.isError && <span role="alert">The change was not saved.</span>}
+      {item.marks.hidden && <span className="ioc-meta">Hidden: this item no longer appears in lists.</span>}
+    </div>
+    <p className="ioc-meta">Add to watchlist is coming with the watchlist settings.</p>
+    {item.watchlist.matched && <p className="watch" data-watch>On your watchlist: {item.watchlist.reasons.join(', ')}</p>}
+
+    <section className="item-section" aria-labelledby="sec-summary">
+      <h3 id="sec-summary">Summary</h3>
+      {item.summary ? <SafeHtml html={item.summary} /> : <p className="empty">No summary.</p>}
+      {showLLM && <div className="llm-summary" data-llm>
+        <p><span className="chip llm">LLM-made</span> <span className="ioc-meta">written by a language model; check it against the source</span></p>
+        <p>{item.summary_llm?.text}</p>
+      </div>}
+    </section>
+
+    {item.cves.length > 0 && <section className="item-section" aria-labelledby="sec-vuln">
+      <h3 id="sec-vuln">Vulnerabilities</h3>
+      <ul className="plain">{item.cves.map(c => <Vulnerability key={c.id} c={c} />)}</ul>
+    </section>}
+
+    {(item.actors.length > 0 || item.techniques.length > 0) && <section className="item-section" aria-labelledby="sec-threat">
+      <h3 id="sec-threat">Threat context</h3>
+      {item.actors.length > 0 && <p>Actors and campaigns: {item.actors.map(a => <span key={a.name} className="chip">{a.name} ({a.kind})</span>)}</p>}
+      {item.techniques.length > 0 && <p>ATT&amp;CK techniques: {item.techniques.map(t => <span key={t} className="chip">{t}</span>)}</p>}
+    </section>}
+
+    <IocSection id={item.id} groups={item.iocs.groups} />
+
+    <section className="item-section" aria-labelledby="sec-also">
+      <h3 id="sec-also">Also reported by</h3>
+      {item.also_reported.items.length === 0 ? <p className="empty">No other items in this group{item.also_reported.mode === 'none' ? ' (grouping is off)' : ''}.</p>
+        : <ul className="plain">{item.also_reported.items.map(r => <li key={r.id}>
+          <button className="linklike" onClick={() => onOpen(r.id)}>{r.title}</button> <span className="ioc-meta">{r.source} · {when(r.fetched_at)}</span>
+        </li>)}</ul>}
+      {item.also_reported.more && <p className="empty">More items are in this group.</p>}
+    </section>
+
+    <section className="item-section" aria-labelledby="sec-talk">
+      <h3 id="sec-talk">Where people are talking</h3>
+      <p className="empty">No discussion integrations enabled.</p>
+    </section>
+  </article>
+}

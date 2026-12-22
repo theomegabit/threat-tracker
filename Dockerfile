@@ -30,8 +30,11 @@ WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
 
+# Empty for every real image. Only the item end-to-end suite sets it (to 1), which
+# compiles in a few deliberately broken front-end behaviours for its negative proofs.
+ARG VITE_TT_BREAK=
 COPY web/ ./
-RUN npm run build
+RUN VITE_TT_BREAK="$VITE_TT_BREAK" npm run build
 
 # ---------------------------------------------------------------------------
 # Stage 2: build the Go binary with the front end embedded.
