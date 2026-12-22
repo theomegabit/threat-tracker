@@ -316,3 +316,212 @@ select {
 .react-grid-item.react-grid-placeholder {
   background: var(--tt-accent);
 }
+
+/* ── Widget bodies (design §8.2). Charts are SVG; colours are classes, never inline styles. ── */
+.widget-content {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0.5rem 0.6rem;
+  font-size: 0.9rem;
+}
+
+.widget-tools {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 0.25rem;
+}
+
+.widget-tools button {
+  font-size: 0.75rem;
+  padding: 0.1rem 0.5rem;
+}
+
+.muted,
+.meta {
+  color: var(--tt-muted);
+  font-size: 0.8rem;
+  margin: 0.1rem 0;
+}
+
+.error {
+  color: var(--tt-danger);
+}
+
+.rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.rows > li {
+  padding: 0.3rem 0;
+  border-bottom: 1px solid var(--tt-line);
+  display: flex;
+  flex-direction: column;
+}
+
+.rows a {
+  color: var(--tt-fg);
+  text-decoration-color: var(--tt-line);
+  overflow-wrap: anywhere;
+}
+
+.ranked {
+  padding-left: 1.4rem;
+  list-style: decimal;
+}
+
+.ranked > li {
+  display: list-item;
+}
+
+.tags,
+.chips,
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.5rem;
+  list-style: none;
+  padding: 0;
+  margin: 0.2rem 0;
+}
+
+.big {
+  font-size: 2.2rem;
+  font-weight: 700;
+  line-height: 1.1;
+  margin: 0;
+}
+
+.count .meta {
+  margin-bottom: 0.4rem;
+}
+
+.chart {
+  width: 100%;
+  height: 8rem;
+  display: block;
+}
+
+.chart .bar {
+  cursor: pointer;
+}
+
+.chart .hit {
+  fill: transparent;
+}
+
+.chart .bar:hover .hit,
+.chart .bar.picked .hit {
+  fill: color-mix(in srgb, var(--tt-accent) 14%, transparent);
+}
+
+.legend {
+  font-size: 0.75rem;
+  color: var(--tt-muted);
+}
+
+.swatch {
+  display: inline-block;
+  width: 0.7rem;
+  height: 0.7rem;
+  margin-right: 0.25rem;
+  border-radius: 2px;
+  vertical-align: baseline;
+}
+
+.sev-critical { fill: #8b1a1a; background-color: #8b1a1a; }
+.sev-high { fill: #d9541e; background-color: #d9541e; }
+.sev-medium { fill: #e0a800; background-color: #e0a800; }
+.sev-low { fill: #3c8dbc; background-color: #3c8dbc; }
+.sev-none { fill: #8a929c; background-color: #8a929c; }
+.series-0 { fill: #3c8dbc; background-color: #3c8dbc; }
+.series-1 { fill: #d9541e; background-color: #d9541e; }
+.series-2 { fill: #5a9a3c; background-color: #5a9a3c; }
+.series-3 { fill: #8a5fb5; background-color: #8a5fb5; }
+.series-4 { fill: #e0a800; background-color: #e0a800; }
+.series-5 { fill: #2f9e9a; background-color: #2f9e9a; }
+.series-6 { fill: #b5467f; background-color: #b5467f; }
+.series-7 { fill: #7a6a4f; background-color: #7a6a4f; }
+.series-8 { fill: #8a929c; background-color: #8a929c; }
+
+.picked-list {
+  border-top: 1px solid var(--tt-line);
+  margin-top: 0.4rem;
+  padding-top: 0.3rem;
+}
+
+.bars {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.bars li,
+.actor {
+  display: grid;
+  grid-template-columns: minmax(5rem, 9rem) 1fr 3rem;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.15rem 0;
+}
+
+.rows > li.actor {
+  display: grid;
+}
+
+.bar-svg {
+  width: 100%;
+  height: 0.7rem;
+}
+
+.spark {
+  width: 100%;
+  height: 1.4rem;
+  color: var(--tt-accent);
+}
+
+.n {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.grid-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+
+.grid-table th,
+.grid-table td {
+  text-align: left;
+  padding: 0.2rem 0.4rem;
+  border-bottom: 1px solid var(--tt-line);
+}
+
+.filters {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin: 0.25rem 0 0.5rem;
+}
+
+.filters label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.filters label.check {
+  flex-direction: row;
+  align-items: center;
+}
+
+.filters fieldset {
+  border: 1px solid var(--tt-line);
+  border-radius: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}

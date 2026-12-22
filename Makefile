@@ -18,7 +18,7 @@ GO_BUILD := CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(V
 .PHONY: help web build lint image sbom scan noshell config-e2e compose-e2e \
         init up unlock down logs restart backup \
         config-validate config-show security-check require-compose \
-        db-e2e config-versions-e2e secrets-e2e sealed-e2e keychain-e2e egress-e2e sources-e2e ui-e2e rotate-key extract-corpus extract-e2e enrich-e2e grouping-e2e refdata
+        db-e2e config-versions-e2e secrets-e2e sealed-e2e keychain-e2e egress-e2e sources-e2e ui-e2e rotate-key extract-corpus extract-e2e enrich-e2e grouping-e2e widgets-e2e refdata
 
 help: ## Show this help
 	@echo "ThreatTracker targets:"
@@ -188,6 +188,9 @@ enrich-e2e: ## Prove CVE enrichment end to end against fixtures: NVD/EPSS/KEV va
 
 grouping-e2e: ## Prove grouping modes, watchlist hits and the retention job end to end: clusters, overrides, hidden items, config changes, deletes, kept hits, audit retention, a 10,000-item timing
 	./scripts/grouping-e2e.sh
+
+widgets-e2e: ## Prove the widget catalog in a real browser: numbers equal SQL, filters, grouping override, timeline clicks, live refresh, empty states, refusals, presets, 10,000-item timings
+	./scripts/widgets-e2e.sh
 
 refdata: ## Release only: rebuild the bundled reference data snapshot from upstream (needs the internet), print the review report for the PR; fails on a canary, shape or shrink failure
 	go run ./cmd/gen-refdata
