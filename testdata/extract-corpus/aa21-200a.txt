@@ -1,0 +1,34 @@
+Archived Content
+In an effort to keep CISA.gov current, the archive contains outdated information that may not reflect current policy or programs.
+Cybersecurity Advisory
+Tactics, Techniques, and Procedures of Indicted APT40 Actors Associated with China’s MSS Hainan State Security Department
+This Joint Cybersecurity Advisory was written by the Federal Bureau of Investigation (FBI) and the Cybersecurity and Infrastructure Security Agency (CISA) to provide information on a Chinese Advanced Persistent Threat (APT) group known in open-source
+APT40—aka BRONZE MOHAWK, FEVERDREAM, G0065, Gadolinium, GreenCrash, Hellsing, Kryptonite Panda, Leviathan, MUDCARP, Periscope, Temp.Periscope, and Temp.Jumper—is located in Haikou, Hainan Province, People’s Republic of China (PRC), and has been active since
+On July 19, 2021, the U.S. Department of Justice (DOJ) unsealed an indictment against four APT40 cyber actors for their illicit computer network exploitation (CNE) activities via front company Hainan Xiandun Technology Development Company (Hainan Xiandun).
+Click here for indicators of compromise (IOCs) in STIX format. Note: to uncover malicious activity, incident responders search for IOCs in network- and host-based artifacts and assess the results—eliminating false positives during the assessment. For example,
+APT40 [G0065] has used a variety of tactics and techniques and a large library of custom and open-source malware—much of which is shared with multiple other suspected Chinese groups—to establish initial access via user and administrator credentials, enable
+Table 1: APT40 ATT&CK Tactics and Techniques
+Gathered victim identity information [T1589] by collecting compromised credentials [T1589.001]
+Acquire infrastructure [T1583] to establish domains that impersonate legitimate entities [T1583.001], aka ‘typosquatting’, to use in watering hole attacks and as command and control (C2) [TA0011] infrastructure
+Establish new [T1585.002] and compromise existing [T1586.002] email and social media accounts [1585.001] to conduct social engineering attacks
+External remote services (e.g., virtual private network [VPN] services) [T1133]
+Spearphishing emails with malicious attachments [T1566.001] and links [T1566.002]
+Drive-by compromises [T1189] and exploitation of public-facing applications [T1190]
+Access to valid [T1078], compromised administrative [T1078.001] accounts
+Command and scripting interpreters [T1059] such as PowerShell [T1059.001]
+Exploitation of software vulnerabilities in client applications to execute code [T1203] using lure documents that dropped malware exploiting various Common Vulnerabilities and Exposures (CVEs)
+User execution [T1204] of malicious files [T1204.002] and links [T1566.002] attached to spearphishing emails [T1566.001]
+APT40 has used a combination of tool frameworks and malware to establish persistence, escalate privileges, map, and move laterally on victim networks. Additionally, APT40 conducted internal spearphishing attacks [T1534].
+China Chopper [S0020]
+Murkytop (mt.exe) [S0233]
+Use of steganography [T1027.003] to hide stolen data inside other files stored on GitHub
+Protocol impersonation [T1001.003] by using Application Programming Interface (API) keys for Dropbox accounts in commands to upload stolen data to make it appear that the activity was a legitimate use of the Dropbox service
+Protocol tunneling [T1572] and multi-hop proxies [T1090.003], including the use of Tor [S0183]
+Use of domain typosquatting for C2 infrastructure [T1583.001]
+Archive [T1560], encrypt [T1532], and stage collected data locally [T1074.001] and remotely [T1074.002] for exfiltration
+Exfiltration over C2 channel [T1041]
+APPENDIX: APT40 Indicators of Compromise
+APT40 used the following domains, file names, and malware MD5 hash values to facilitate the CNE activity outlined in this CSA between 2009 through 2018.
+airbusocean[.]com
+https://pastebin[.]com/vfb5mbbu
+pacifichydrologic[.]org

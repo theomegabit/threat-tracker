@@ -1,0 +1,28 @@
+{
+  "cve": [
+    "CVE-2024-8190",
+    "CVE-2024-8963",
+    "CVE-2024-9379",
+    "CVE-2024-9380",
+    "CVE-2025-0282",
+    "CVE-2025-0283"
+  ],
+  "filename": [
+    "broker.php",
+    "datetime.php",
+    "datetimetab.php",
+    "help.php",
+    "index.php",
+    "reports.php"
+  ],
+  "filepath": [
+    "/opt/ivanti/csa/broker/webroot/client/help.php",
+    "/opt/landesk/broker/webroot/gsb/help.php"
+  ],
+  "ipv4": [
+    "107.173.89.16"
+  ],
+  "technique": [
+    "T1564.002"
+  ]
+}

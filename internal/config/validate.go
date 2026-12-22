@@ -387,6 +387,7 @@ func semanticIssues(c *Config) []Issue {
 		})
 	}
 
+	issues = append(issues, extractionIssues(&c.Extraction)...)
 	issues = append(issues, sourceIssues(c.Sources)...)
 	issues = append(issues, integrationIssues(&c.Integrations)...)
 	issues = append(issues, iocProviderIssues(&c.IOCTracker.Providers)...)
@@ -987,4 +988,25 @@ func validHostPort(s string) bool {
 	}
 	n, err := strconv.Atoi(port)
 	return err == nil && n >= 1 && n <= 65535
+}
+
+// maxBenignDomains bounds extraction.benign_domains.
+const maxBenignDomains = 500
+
+var benignDomainRe = regexp.MustCompile(`^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$`)
+
+func extractionIssues(e *Extraction) []Issue {
+	var issues []Issue
+	if len(e.BenignDomains) > maxBenignDomains {
+		issues = append(issues, Issue{Path: "extraction.benign_domains", Message: fmt.Sprintf("at most %d domains", maxBenignDomains)})
+	}
+	for i, d := range e.BenignDomains {
+		if len(d) > 253 || !benignDomainRe.MatchString(d) {
+			issues = append(issues, Issue{
+				Path:    fmt.Sprintf("extraction.benign_domains[%d]", i),
+				Message: "must be a lower-case domain name such as example.com (letters, digits, dots and hyphens)",
+			})
+		}
+	}
+	return issues
 }

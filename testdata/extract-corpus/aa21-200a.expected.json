@@ -1,0 +1,49 @@
+{
+  "actor": [
+    "Hellsing",
+    "Leviathan"
+  ],
+  "domain": [
+    "airbusocean.com",
+    "pacifichydrologic.org"
+  ],
+  "filename": [
+    "mt.exe"
+  ],
+  "location": [
+    "china",
+    "united states"
+  ],
+  "technique": [
+    "T1001.003",
+    "T1027.003",
+    "T1041",
+    "T1059",
+    "T1059.001",
+    "T1074.001",
+    "T1074.002",
+    "T1078",
+    "T1078.001",
+    "T1090.003",
+    "T1133",
+    "T1189",
+    "T1190",
+    "T1203",
+    "T1204",
+    "T1204.002",
+    "T1534",
+    "T1560",
+    "T1566.001",
+    "T1566.002",
+    "T1572",
+    "T1583",
+    "T1583.001",
+    "T1585.002",
+    "T1586.002",
+    "T1589",
+    "T1589.001"
+  ],
+  "url": [
+    "https://pastebin.com/vfb5mbbu"
+  ]
+}

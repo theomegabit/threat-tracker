@@ -9,6 +9,7 @@ import (
 
 	"github.com/theomegabit/threat-tracker/internal/config"
 	"github.com/theomegabit/threat-tracker/internal/egress"
+	"github.com/theomegabit/threat-tracker/internal/extract"
 	"github.com/theomegabit/threat-tracker/internal/sources"
 )
 
@@ -23,6 +24,12 @@ func runSources(ctx context.Context, logger *slog.Logger, version string, pool *
 		return
 	}
 	scale, tick := sources.E2ETiming()
+	engine, err := extractionEngine(logger, pool, watcher)
+	if err != nil {
+		logger.Error("extraction is not running", "err", err)
+		return
+	}
+	go engine.RunBackfill(ctx, tick*20)
 	s := &sources.Scheduler{
 		Pool:   pool,
 		Logger: logger,
@@ -31,9 +38,10 @@ func runSources(ctx context.Context, logger *slog.Logger, version string, pool *
 			cfg, _ := watcher.Current()
 			return cfg
 		},
-		Secret:    vault.secret,
-		TimeScale: scale,
-		Tick:      tick,
+		Secret:     vault.secret,
+		AfterStore: engine.AfterStore,
+		TimeScale:  scale,
+		Tick:       tick,
 	}
 	// The database may not be reachable yet (or for a while): start again until
 	// it works or the worker stops.
@@ -51,4 +59,20 @@ func runSources(ctx context.Context, logger *slog.Logger, version string, pool *
 // secret returns the in-memory value of a secret reference the worker holds.
 func (v *sealedVault) secret(ref config.SecretRef) (string, bool) {
 	return v.store.Get(ref)
+}
+
+// extractionEngine builds the extraction engine (run for each newly stored item
+// and for the backfill). It uses the reference data bundled in the binary and
+// nothing else: the data changes only with a release, and the worker makes no
+// request to fetch it.
+func extractionEngine(logger *slog.Logger, pool *pgxpool.Pool, watcher *config.Watcher) (*extract.Engine, error) {
+	ref, err := extract.Bundled()
+	if err != nil {
+		return nil, err
+	}
+	cfg := func() *config.Config {
+		c, _ := watcher.Current()
+		return c
+	}
+	return &extract.Engine{Pool: pool, Logger: logger, Config: cfg, Ref: ref}, nil
 }

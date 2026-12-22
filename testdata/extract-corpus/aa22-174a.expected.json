@@ -1,0 +1,30 @@
+{
+  "filename": [
+    "658_dump_64.exe",
+    "f7_dump_64.exe",
+    "fontdrvhosts.exe",
+    "hmsvc.exe",
+    "odbccads.exe",
+    "praiser.exe",
+    "svcedge.exe"
+  ],
+  "filepath": [
+    "c:\\windows\\system32\\tasks\\local session updater"
+  ],
+  "ipv4": [
+    "104.223.34.198",
+    "134.119.177.107",
+    "155.94.211.207",
+    "162.245.190.203"
+  ],
+  "location": [
+    "united states"
+  ],
+  "technique": [
+    "T1021.001",
+    "T1036.004",
+    "T1053.005",
+    "T1056.001",
+    "T1190"
+  ]
+}

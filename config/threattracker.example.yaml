@@ -58,6 +58,9 @@ retention:
   keep_watchlist_hits: true
   audit_log: 2y
 
+extraction:
+  benign_domains: []          # extra domains (and subdomains) never extracted as IOCs, e.g. [intranet.example.com]
+
 grouping:
   mode: cve+title             # cve+title | actor | none
   title_similarity: 0.6       # 0.3 to 0.95

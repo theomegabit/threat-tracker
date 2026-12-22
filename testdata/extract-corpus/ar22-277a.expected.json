@@ -1,0 +1,35 @@
+{
+  "filename": [
+    "appstorage.exe",
+    "appvclient.exe",
+    "clientuploader.exe",
+    "mqsvn.exe",
+    "msexch.exe",
+    "ntstatus.bat",
+    "ntstatus.exe",
+    "onedrv.exe",
+    "result.exe"
+  ],
+  "md5": [
+    "6b81a95076cc3d6f6dff7d32afa3b7e2",
+    "806998079c80f53afae3b0366bac1479"
+  ],
+  "sha1": [
+    "1dad19123564d7d02c3259ab4b06c90181dc4b37",
+    "9f7378da13ca1da75e12e536c8e2dc4cd2236489",
+    "f179fcc4c41ca5cb443551f88a1074d5176d33f4"
+  ],
+  "sha256": [
+    "09605981a072c604e6ef9ad2dd7d2a78b48b07ee3339589bfcf0a466a9190904",
+    "0b01f392fa030be1ddd549fb79cf280d2a2c745578a56fedd4cb5e9438ae72cb",
+    "0b7d15968d44710b3e7f153c04b5038d03900a6685643bc8efe688c4d5a5deab",
+    "157a0ffd18e05bfd90a4ec108e5458cbde01015e3407b3964732c9d4ceb71656",
+    "25afc6741abfa27f5b50844331772466182ebe3f74bc84f911314d1a68c62cb2",
+    "30191b3badf3cdbc65d0ffeb68e0f26cef10a41037351b0f562ab52fce7432cc"
+  ],
+  "sha512": [
+    "1d262f06881516ca2274d8fb18bcb4bcf9c0b3229370b0609f3803f356a676b1149e22da6a33957862d8470a8531d9719af07bd75379df2ca29e373604fb32cb",
+    "237baa401e0c52ca816cebafa5abf088e9a757f4da452e97210a1fe8eda8c0adc67aa19cacd662dcc98f5bd355d679fb096ff4e97cd54e16c199c66946d65a5e",
+    "3d592a606426386fa5f1224c7d3f82f31f5a4d23f9c67422d774e080725bc5698e7786407863dd50d7172e814871bdfabbbe6dce9545733d995ddd892249ba22"
+  ]
+}

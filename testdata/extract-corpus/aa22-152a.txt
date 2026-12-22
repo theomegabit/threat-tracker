@@ -1,0 +1,28 @@
+Cybersecurity Advisory
+Karakurt Data Extortion Group
+Last Revised
+December 12, 2023
+Actions to take today to mitigate cyber threats from Karakurt ransomware:
+The Federal Bureau of Investigation (FBI), the Cybersecurity and Infrastructure Security Agency (CISA), the Department of the Treasury (Treasury), and the Financial Crimes Enforcement Network (FinCEN) are releasing this joint Cybersecurity Advisory (CSA) to
+Karakurt actors have typically provided screenshots or copies of stolen file directories as proof of stolen data. Karakurt actors have contacted victims’ employees, business partners, and clients [T1591.002] with harassing emails and phone calls to pressure
+Prior to January 5, 2022, Karakurt operated a leaks and auction website found at https://karakurt[.]group. The domain and IP address originally hosting the website went offline in the spring 2022. The website is no longer accessible on the open internet, but
+AA22-152A Karakurt Data Extortion Group
+Karakurt does not appear to target any specific sectors, industries, or types of victims. During reconnaissance [TA0043], Karakurt actors appear to obtain access to victim devices primarily:
+By purchasing stolen login credentials [T1589.001],[T1589.002];
+Via cooperating partners in the cybercrime community, who provide Karakurt access to already compromised victims; or
+Through buying access to already compromised victims via third-party intrusion broker networks [T1589.001].
+Some Karakurt victims have reported that initial intrusion may have occurred via compromised Cisco AnyConnect VPN user accounts. Many of these victims reported multi-factor authentication was not enforced for their Cisco AnyConnect VPN platforms.
+Common intrusion vulnerabilities exploited for initial access [TA001] in Karakurt events include the following:
+Outdated SonicWall SSL VPN appliances [T1133] are vulnerable to multiple recent CVEs,
+Log4j “Log4Shell” Apache Logging Services vulnerability (CVE-2021-44228) [T1190],
+Phishing and spearphishing [T1566],
+Malicious macros within email attachments [T1566.001],
+Stolen virtual private network (VPN) or Remote Desktop Protocol (RDP) credentials [T1078],
+Outdated Fortinet FortiGate SSL VPN appliances [T1133]/firewall appliances [T1190] are vulnerable to multiple recent CVEs,
+Upon developing or obtaining access to a compromised system, Karakurt actors deploy Cobalt Strike beacons to enumerate a network [T1083], install Mimikatz to pull plain-text credentials [T1078], use AnyDesk to obtain persistent remote control [T1219], and
+Karakurt actors then compress (typically with 7zip) and exfiltrate large sums of data—and, in many cases, entire network-connected shared drives in volumes exceeding 1 terabyte (TB)—using open source applications and File Transfer Protocol (FTP) services
+Following the exfiltration of data, Karakurt actors present the victim with ransom notes by way of “readme.txt” files, via emails sent to victim employees over the compromised email networks, and emails sent to victim employees from external email accounts.
+Karakurt victims have reported extensive harassment campaigns by Karakurt actors in which employees, business partners, and clients receive numerous emails and phone calls warning the recipients to encourage the victims to negotiate with the actors to prevent
+Victims who negotiate with Karakurt actors receive “proof of life,” such as screenshots showing file trees of allegedly stolen data or, in some cases, actual copies of stolen files. Upon reaching an agreement on the price of the stolen data with the victims,
+Upon receiving the ransom, Karakurt actors provide some form of alleged proof of deletion of the stolen files, such as a screen recording of the files being deleted, a deletion log, or credentials for a victim to log into a storage server and delete the files
+Although Karakurt’s primary extortion leverage is a promise to delete stolen data and keep the incident confidential, some victims reported Karakurt actors did not maintain the confidentiality of victim information after a ransom was paid. Note: The U.S.

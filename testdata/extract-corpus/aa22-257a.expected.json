@@ -1,0 +1,31 @@
+{
+  "cve": [
+    "CVE-2021-31207",
+    "CVE-2021-34473",
+    "CVE-2021-34523",
+    "CVE-2021-44228",
+    "CVE-2021-45046",
+    "CVE-2021-45105"
+  ],
+  "filename": [
+    "default.aspx",
+    "login.aspx"
+  ],
+  "filepath": [
+    "c:\\inetpub\\wwwroot\\aspnet_client",
+    "c:\\program files\\microsoft\\exchange server\\v15\\frontend\\httpproxy\\ecp\\auth",
+    "c:\\program files\\microsoft\\exchange server\\v15\\frontend\\httpproxy\\owa\\auth"
+  ],
+  "ipv4": [
+    "148.251.71.182"
+  ],
+  "location": [
+    "iran",
+    "united kingdom",
+    "united states"
+  ],
+  "technique": [
+    "T1588.001",
+    "T1588.002"
+  ]
+}

@@ -1,0 +1,34 @@
+Cybersecurity Advisory
+Known Indicators of Compromise Associated with Androxgh0st Malware
+Release Date
+January 16, 2024
+Androxgh0st malware has been observed establishing a botnet [T1583.005] for victim identification and exploitation in target networks. According to open source reporting[1], Androxgh0st is a Python-scripted malware [T1059.006] primarily used to target .env
+Androxgh0st malware TTPs commonly involves the use of scripts, conducting scanning [T1595] and searching for websites with specific vulnerabilities. In particular, threat actors deploying Androxgh0st have been observed exploiting CVE-2017-9841 to remotely run
+Malicious actors likely use Androxgh0st to download malicious files [T1105] to the system hosting the website. Threat actors are further able to set up a fake (illegitimate) page accessible via the URI to provide backdoor access to the website. This allows
+Androxgh0st malware can also access the application key [TA0006] for the Laravel application on the website. If the threat actors successfully identify the Laravel application key, they will attempt exploitation by using the key to encrypt PHP code
+In correlation with CVE-2021-41773, Androxgh0st actors have been observed scanning vulnerable web servers [T1595.002] running Apache HTTP Server versions 2.4.49 or 2.4.50. Threat actors can identify uniform resource locators (URLs) for files outside root
+If threat actors obtain credentials for any services using the above methods, they may use these credentials to access sensitive data or use these services to conduct additional malicious operations. For example, when threat actors successfully identify and
+/vendor/phpunit/phpunit/src/Util/PHP/eval-stdin.php
+/phpinfo.php
+/frontend_dev.php/$
+/test.php
+/info.php
+/.env/vendor/phpunit/phpunit/src/Util/PHP/eval-stdin.php
+//admin/vendor/phpunit/phpunit/src/Util/PHP/eval-stdin.php
+//api/vendor/phpunit/phpunit/src/Util/PHP/eval-stdin.php
+//backup/vendor/phpunit/phpunit/src/Util/PHP/eval-stdin.php
+//blog/vendor/phpunit/phpunit/src/Util/PHP/eval-stdin.php
+//cms/vendor/phpunit/phpunit/src/Util/PHP/eval-stdin.php
+//demo/vendor/phpunit/phpunit/src/Util/PHP/eval-stdin.php
+//dev/vendor/phpunit/phpunit/src/Util/PHP/eval-stdin.php
+//laravel/vendor/phpunit/phpunit/src/Util/PHP/eval-stdin.php
+//lib/phpunit/phpunit/src/Util/PHP/eval-stdin.php
+//lib/phpunit/phpunit/Util/PHP/eval-stdin.php
+//lib/phpunit/src/Util/PHP/eval-stdin.php
+//lib/phpunit/Util/PHP/eval-stdin.php
+//new/vendor/phpunit/phpunit/src/Util/PHP/eval-stdin.php
+//old/vendor/phpunit/phpunit/src/Util/PHP/eval-stdin.php
+//panel/vendor/phpunit/phpunit/src/Util/PHP/eval-stdin.php
+//phpunit/phpunit/src/Util/PHP/eval-stdin.php
+//phpunit/phpunit/Util/PHP/eval-stdin.php
+//phpunit/src/Util/PHP/eval-stdin.php

@@ -1,0 +1,29 @@
+Cybersecurity Advisory
+#StopRansomware: Akira Ransomware
+Last Revised
+November 13, 2025
+Actions for Organizations to Take Today to Mitigate Cyber Threats Related to Akira Ransomware Activity
+Note: Originally published April 18, 2024, this advisory was updated Nov. 13, 2025, with information on new Akira ransomware activity that presents an imminent threat to critical infrastructure. Updated information is labeled with “Update Nov. 13, 2025” at
+The United States’ Federal Bureau of Investigation (FBI), Cybersecurity and Infrastructure Security Agency (CISA), Department of Defense Cyber Crime Center (DC3), and Department of Health and Human Services (HHS); Europol’s European Cybercrime Centre (EC3);
+Akira ransomware threat actors are associated with other groups known as Storm-1567, Howling Scorpius, Punk Spider, and Gold Sahara, and may have connections to the defunct Conti ransomware group. Akira threat actors primarily target small- and medium-sized
+Since March 2023, Akira ransomware threat actors have impacted a wide range of businesses and critical infrastructure entities in North America, Europe, and Australia. In April 2023, following an initial focus on Windows systems, Akira threat actors deployed
+Based on trusted third-party reporting, Akira threat actors deployed payloads to target Nutanix Acropolis Hypervisor (AHV) systems in a June 2025 incident.
+Akira threat actors likely abused Common Vulnerabilities and Exposures (CVE)-2024-40766 (Common Weakness Enumeration [CWE]-284: Improper Access Control), a SonicWall vulnerability, for initial access. As of late September 2025, Akira ransomware has claimed
+Early versions of the Akira ransomware variant used C++ to write the code and encrypted files with a .akira extension; however, beginning in August 2023, some Akira attacks began deploying a Megazord encryptor—a Rust-based tool that encrypts files with a
+The authoring organizations encourage organizations to implement the recommendations in the Mitigations section of this advisory to reduce the likelihood and impact of Akira ransomware incidents.
+#StopRansomware Akira Ransomware (NOV 2025)
+AA24-109A-#StopRansomware-Akira-Ransomware.stix_.xml
+AA24-109A-#StopRansomware-Akira-Ransomware.stix_.json
+FBI and cybersecurity researchers1 observed Akira threat actors obtaining initial access to organizations through a virtual private network (VPN) service without multifactor authentication (MFA) configured,2 mostly using known Common Vulnerabilities and
+CVE-2020-3259 [Common Weakness Enumeration (CWE)-200: Exposure of Sensitive Information to an Unauthorized Actor];
+CVE-2023-20269 [CWE-288: Authentication Bypass Using an Alternate Path or Channel];
+CVE-2020-3580 [CWE-79: Improper Neutralization of Input During Web Page Generation (‘Cross-site Scripting’)]3
+CVE-2023-28252 [CWE-122: Heap-based Buffer Overflow];4 and
+CVE-2024-37085 [CWE-305: Authentication Bypass by Primary Weakness].5
+Additionally, the authoring organizations observed Akira threat actors using these CVE exploits for initial access:
+CVE-2023-27532 [CWE-306: Missing Authentication for Critical Function];
+CVE-2024-40711 [CWE-502: Deserialization of Untrusted Data]; and
+CVE-2024-40766 [CWE-284: Improper Access Control].
+For initial access, Akira threat actors also use techniques including spearphishing [T1566.001][T1566.002], abusing valid credentials [T1078], and techniques that leverage external-facing services, like Remote Desktop Protocol (RDP) [T1133].6
+Akira threat actors gain access to VPN products such as SonicWall, by stealing login credentials or exploiting vulnerabilities like CVE-2024-40766. In some instances, they gain initial access through compromised VPN credentials, potentially by using initial
+Akira threat actors also deploy payloads to target Nutanix Acropolis Hypervisor (AHV) systems; this is the first observed instance in which Akira threat actors encrypted Nutanix AHV virtual machine (VM) disk files, indicating that they targeted hypervisors

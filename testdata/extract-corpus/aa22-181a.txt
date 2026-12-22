@@ -1,0 +1,34 @@
+Archived Content
+In an effort to keep CISA.gov current, the archive contains outdated information that may not reflect current policy or programs.
+Cybersecurity Advisory
+#StopRansomware: MedusaLocker
+MedusaLocker ransomware actors most often gain access to victim devices through vulnerable Remote Desktop Protocol (RDP) configurations [T1133]. Actors also frequently use email phishing and spam email campaigns—directly attaching the ransomware to the
+MedusaLocker ransomware uses a batch file to execute PowerShell script invoke-ReflectivePEInjection [T1059.001]. This script propagates MedusaLocker throughout the network by editing the EnableLinkedConnections value within the infected machine’s registry,
+Restarts the machine in safe mode to avoid detection by security software [T1562.009].
+Encrypts victim files with the AES-256 encryption algorithm; the resulting key is then encrypted with an RSA-2048 public key [T1486].
+Establishes persistence by copying an executable (svhost.exe or svhostt.exe) to the %APPDATA%\Roaming directory and scheduling a task to run the ransomware every 15 minutes.
+Attempts to prevent standard recovery techniques by deleting local backups, disabling startup recovery options, and deleting shadow copies [T1490].
+n.exe
+willyhill1960@tutanota[.]com
+unlockfile@cock[.]li
+zlo@keem[.]ne
+unlockmeplease@airmail[.]cc
+zlo@keemail[.]me
+unlockmeplease@protonmail[.]com
+zlo@tfwno[.]gf
+willyhill1960@protonmail[.]com
+support@ypsotecs[.]com
+support@imfoodst[.]com
+traceytevin@protonmail[.]com
+support@itwgset[.]com
+unlock_file@aol[.]com
+support@novibmaker[.]com
+unlock_file@outlook[.]com
+support@securycasts[.]com
+support@exoprints[.]com
+rewmiller-1974@protonmail[.]com
+support@exorints[.]com
+rpd@keemail[.]me
+support@fanbridges[.]com
+soterissylla@wyseil[.]com
+support@faneridges[.]com

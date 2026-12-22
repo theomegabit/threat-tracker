@@ -1,0 +1,30 @@
+{
+  "actor": [
+    "Turla"
+  ],
+  "filename": [
+    "cmd.exe",
+    "communication_module_32.dll",
+    "communication_module_64.dll",
+    "comratv4.exe",
+    "corrected.ps1",
+    "decode_powershell.ps1",
+    "powershell.exe",
+    "wsqmcons.exe"
+  ],
+  "filepath": [
+    "%systemroot%\\system32\\wsqmcons.exe",
+    "%temp%\\iecache.bin",
+    "c:\\windows\\system32\\tasks\\microsoft\\windows\\customer experience improvement program\\consolidator"
+  ],
+  "registry": [
+    "hkey_local_machine\\software\\microsoft\\sqmclient\\windows"
+  ],
+  "sha256": [
+    "00352afc7e7863530e4d68be35ae8b60261fc57560167645697b7bfc0ac0e93d",
+    "134919151466c9292bdcb7c24c32c841a5183d880072b0ad5e8b3a3a830afef8",
+    "166b1fb3d34b32f1807c710aaa435d181aedbded1e7b4539ffa931c2b2cdd405",
+    "44d6d67b5328a4d73f72d8a0f9d39fe4bb6539609f90f169483936a8b3b88316",
+    "a3170c32c09fc85cdda778a5c20a3dab144b6d1dd9996ba8340866e0081c7642"
+  ]
+}

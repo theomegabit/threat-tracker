@@ -18,7 +18,7 @@ GO_BUILD := CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(V
 .PHONY: help web build lint image sbom scan noshell config-e2e compose-e2e \
         init up unlock down logs restart backup \
         config-validate config-show security-check require-compose \
-        db-e2e config-versions-e2e secrets-e2e sealed-e2e keychain-e2e egress-e2e sources-e2e ui-e2e rotate-key
+        db-e2e config-versions-e2e secrets-e2e sealed-e2e keychain-e2e egress-e2e sources-e2e ui-e2e rotate-key extract-corpus extract-e2e refdata
 
 help: ## Show this help
 	@echo "ThreatTracker targets:"
@@ -176,6 +176,15 @@ sources-e2e: ## Prove sources end to end: scheduler, connectors, dedupe, sanitiz
 
 ui-e2e: ## Prove the UI shell in a real browser: theme, tabs, grid, sync with the config file, presets, refusals, strict CSP
 	./scripts/ui-e2e.sh
+
+extract-corpus: ## Run the extractor over the golden corpus; print precision and recall per IOC type (fails below 0.9 for ipv4/ipv6, hashes, domain, CVE)
+	go run ./cmd/extract-corpus
+
+extract-e2e: ## Prove extraction end to end: link tables, idempotency, backfill, filters, caps, no runtime reference data, the refdata review tool
+	./scripts/extract-e2e.sh
+
+refdata: ## Release only: rebuild the bundled reference data snapshot from upstream (needs the internet), print the review report for the PR; fails on a canary, shape or shrink failure
+	go run ./cmd/gen-refdata
 
 .PHONY: auth-e2e breached-verify breached-rebuild
 

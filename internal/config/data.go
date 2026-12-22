@@ -29,3 +29,8 @@ type Watchlist struct {
 	CVEs     []string `yaml:"cves" json:"cves"`
 	Actors   []string `yaml:"actors" json:"actors"`
 }
+
+// Extraction configures what is pulled out of items (design §6).
+type Extraction struct {
+	BenignDomains []string `yaml:"benign_domains" json:"benign_domains" jsonschema:"description=Extra domains (and their subdomains) that are never extracted as indicators"`
+}

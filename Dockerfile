@@ -61,7 +61,7 @@ COPY --from=web-build /src/web/dist ./web/dist
 RUN CGO_ENABLED=0 go build -trimpath -tags "${GO_TAGS}" -ldflags "-s -w -X main.version=${VERSION}" -o /out/threattracker ./cmd/threattracker
 
 # ---------------------------------------------------------------------------
-# Stage 3: runtime. Only the binary is added to the distroless base.
+# Stage 3: runtime. Only the binary and the data notices are added to the distroless base.
 # ---------------------------------------------------------------------------
 FROM gcr.io/distroless/static:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 
@@ -70,6 +70,11 @@ LABEL org.opencontainers.image.source="https://github.com/theomegabit/threat-tra
       org.opencontainers.image.title="threattracker"
 
 COPY --from=go-build /out/threattracker /threattracker
+
+# The licence notices of the bundled reference data (MITRE ATT&CK, MISP galaxy,
+# Public Suffix List) travel with the data. The image has no shell; read it with
+# `docker cp <container>:/usr/share/doc/threattracker/refdata-NOTICE.txt -`.
+COPY --from=go-build /src/internal/extract/data/NOTICE.txt /usr/share/doc/threattracker/refdata-NOTICE.txt
 
 # nonroot in the distroless password file.
 USER 65532:65532

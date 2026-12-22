@@ -1,0 +1,19 @@
+{
+  "cve": [
+    "CVE-2007-1000",
+    "CVE-2007-1497",
+    "CVE-2007-3157",
+    "CVE-2008-0352",
+    "CVE-2020-14422",
+    "CVE-2025-21768",
+    "CVE-2026-26988",
+    "CVE-2026-33480"
+  ],
+  "filename": [
+    "ajax_table.php",
+    "ioam6.sh",
+    "ipaddress.py",
+    "ipsecdrv.sys",
+    "proxy.php"
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "cve": [
+    "CVE-2017-11317",
+    "CVE-2017-11357",
+    "CVE-2017-9248",
+    "CVE-2019-18935"
+  ],
+  "filename": [
+    "app_web_jl37rjxu.dll",
+    "dp_crypto.py",
+    "osker.aspx",
+    "sd.php",
+    "telerik.web.ui.dll"
+  ],
+  "ipv4": [
+    "162.210.194.10",
+    "207.244.71.81"
+  ],
+  "location": [
+    "united states"
+  ],
+  "technique": [
+    "T1059.006",
+    "T1190",
+    "T1505.003",
+    "T1583.003"
+  ]
+}

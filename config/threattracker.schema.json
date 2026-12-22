@@ -226,6 +226,20 @@
       "type": "object",
       "description": "How long collected data is kept"
     },
+    "extraction": {
+      "properties": {
+        "benign_domains": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Extra domains (and their subdomains) that are never extracted as indicators"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "description": "Extraction of CVEs techniques actors and IOCs"
+    },
     "grouping": {
       "properties": {
         "mode": {

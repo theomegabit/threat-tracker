@@ -1,0 +1,52 @@
+Cybersecurity Advisory
+#StopRansomware: Cuba Ransomware
+Last Revised
+January 05, 2023
+Since the December 2021 release of FBI Flash: Indicators of Compromise Associated with Cuba Ransomware, FBI has observed Cuba ransomware actors continuing to target U.S. entities in the following five critical infrastructure sectors: Financial Services,
+Known vulnerabilities in commercial software [T1190]
+Phishing campaigns [T1566]
+Compromised credentials [T1078]
+Legitimate remote desktop protocol (RDP) tools [T1563.002]
+Exploited CVE-2022-24521 in the Windows Common Log File System (CLFS) driver to steal system tokens and elevate privileges.
+Used a PowerShell script to identify and target service accounts for their associated Active Directory Kerberos ticket. The actors then collected and cracked the Kerberos tickets offline via Kerberoasting [T1558.003].
+Used a tool, called KerberCache, to extract cached Kerberos tickets from a host’s Local Security Authority Server Service (LSASS) memory [T1003.001].
+Used a tool to exploit CVE-2020-1472 (also known as “ZeroLogon”) to gain Domain Administrative privileges [T1068]. This tool and its intrusion attempts have been reportedly related to Hancitor and Qbot.
+According to Palo Alto Networks Unit 42, Cuba ransomware actors use tools to evade detection while moving laterally through compromised environments before executing Cuba ransomware. Specifically, the actors, “leveraged a dropper that writes a kernel driver
+Cuba ransomware actors may also be leveraging Industrial Spy ransomware. According to third-party reporting, suspected Cuba ransomware actors compromised a foreign healthcare company. The threat actors deployed Industrial Spy ransomware, which shares distinct
+RomCom actors have targeted foreign military organizations, IT companies, food brokers and manufacturers.[3][4] The actors copied legitimate HTML code from public-facing webpages, modified the code, and then incorporated it in spoofed domains [T1584.001],
+netping.dll
+c:\windows\temp
+SHA256: f1103e627311e73d5f29e877243e7ca203292f9419303c661aec57745eb4f26c
+shar.bat
+MD5: 4c32ef0836a0af7025e97c6253054bca
+SHA256: a7c207b9b83648f69d6387780b1168e2f1eabd23ae6e162dd700ae8112f8b96c
+Psexesvc.exe
+SHA256: 141b2190f51397dbd0dfde0e3904b264c91b6f81febc823ff0c33da980b69944
+1.bat
+216155s.dll
+23246s.bat
+SHA256: 02a733920c7e69469164316e3e96850d55fca9f5f9d19a241fad906466ec8ae8
+23246s.dll
+SHA256: 0cf6399db55d40bc790a399c6bbded375f5a278dc57a143e4b21ea3f402f551f
+23246st.dll
+259238e.exe
+31-100.bat
+3184.bat
+92.222.172[.]172
+171.25.193[.]9
+31.184.192[.]44
+10.13.102[.]1
+185.153.199[.]169
+37.120.247[.]39
+10.13.102[.]58
+192.137.100[.]96
+37.44.253[.]21
+10.133.78[.]41
+192.137.100[.]98
+38.108.119[.]121
+10.14.100[.]20
+192.137.101[.]205
+45.164.21[.]13
+103.114.163[.]197
+193.34.167[.]17
+45.32.229[.]66

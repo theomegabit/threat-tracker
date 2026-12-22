@@ -88,6 +88,9 @@ type Scheduler struct {
 	// Secret resolves a secret reference the worker holds.
 	Secret   func(config.SecretRef) (string, bool)
 	Pipeline *Pipeline
+	// AfterStore is handed to the pipeline: it receives the ids of newly stored
+	// items (extraction attaches here).
+	AfterStore func(ctx context.Context, src config.Source, ids []int64)
 	// Now, Random and TimeScale exist for the end-to-end suite (compressed
 	// time); normal builds leave them alone.
 	Now       func() time.Time
@@ -113,7 +116,7 @@ func (s *Scheduler) init() {
 		s.Tick = time.Second
 	}
 	if s.Pipeline == nil {
-		s.Pipeline = &Pipeline{Pool: s.Pool, Logger: s.Logger, Now: s.Now}
+		s.Pipeline = &Pipeline{Pool: s.Pool, Logger: s.Logger, Now: s.Now, AfterStore: s.AfterStore}
 	}
 	limit := HostConcurrency
 	if broken("hostcap") {

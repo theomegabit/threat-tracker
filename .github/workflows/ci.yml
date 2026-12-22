@@ -330,6 +330,76 @@ jobs:
       - name: UI end-to-end
         run: make ui-e2e
 
+  extract-corpus:
+    name: extract-corpus
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          # No go.sum until the module gains dependencies (see lint job).
+          cache: false
+
+      # Runs the extractor on the golden corpus (real public-domain advisories
+      # with hand-checked expected output), prints precision and recall per IOC
+      # type, and fails when precision for IPv4, IPv6, any hash type, domains or
+      # CVEs is below 0.9. No network is needed.
+      - name: Extraction corpus
+        run: make extract-corpus
+
+  extract-e2e:
+    name: extract-e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          # No go.sum until the module gains dependencies (see lint job).
+          cache: false
+
+      # Record what the suite ran on.
+      - name: Record Docker and host tools
+        run: |
+          docker version --format 'docker {{.Client.Version}} / engine {{.Server.Version}}'
+          docker compose version
+          docker buildx version
+          docker info --format '{{.OSType}} {{.Architecture}} {{json .SecurityOptions}}'
+          python3 --version
+
+      # web/dist is git-ignored and embedded via go:embed.
+      - name: Build web assets
+        run: make web
+
+      # The suite needs no real internet: a fixture on a public-range address
+      # stands in for the feed, reached only through the egress proxy; the
+      # reference data review tool runs offline on local fixture files. It runs intervals 1440 times faster (an e2e
+      # build only), proves each key check against a deliberately broken build
+      # too, and prints which check failed, never a secret value; every log it
+      # shows goes through a redactor.
+      - name: Extraction end-to-end
+        run: make extract-e2e
+
   image:
     name: image
     needs:
@@ -338,6 +408,8 @@ jobs:
       - egress-e2e
       - sources-e2e
       - ui-e2e
+      - extract-e2e
+      - extract-corpus
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

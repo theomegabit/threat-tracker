@@ -22,7 +22,7 @@ backups/
 config/threattracker.yaml
 config/.history/
 
-# Documentation is not read at build or run time
+# Documentation is not read at build or run time (the data licence notice is NOTICE.txt, so it is kept)
 *.md
 **/*.md
 
