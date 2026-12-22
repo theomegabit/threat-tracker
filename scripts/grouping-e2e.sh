@@ -736,11 +736,21 @@ start_w2() {
   (cd "$stage" && tar_owner 65532 run) | docker cp - "$w2:/" >/dev/null 2>&1 || return 1
   docker start "$w2" >/dev/null 2>&1
 }
-stop_w2() { docker rm -f "$w2" >/dev/null 2>&1 || true; }
+# stop_w2: stop the second worker gracefully (it releases the engine lock), remove
+# it, and wait until no session holds the engine lock. A force-removed container
+# can leave its Postgres session (and the lock) behind until TCP keepalive gives
+# up, which would make the next worker idle; such a stale holder is terminated.
+stop_w2() {
+  docker stop -t 20 "$w2" >/dev/null 2>&1 || true
+  docker rm -f "$w2" >/dev/null 2>&1 || true
+  poll 30 engine_free \
+    || sql "SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype='advisory' AND classid=0 AND objid=7403003 AND granted" >/dev/null
+}
 # log_has CONTAINER TEXT: the container's log (through redact) contains TEXT.
 log_has() { local out; out=$(docker logs "$1" 2>&1 | redact); case $out in *"$2"*) return 0 ;; esac; return 1; }
 clustered_tk1() { [ "$(sql "SELECT count(*) FROM tt.items WHERE canonical_url='http://fx/tk1' AND cluster_key IS NOT NULL AND grouping_epoch > 0")" = 1 ]; }
 engine_holders() { sql "SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND classid=0 AND objid=7403003 AND granted"; }
+engine_free() { [ "$(engine_holders)" = 0 ]; }
 
 echo "scenario: two workers, one engine"
 cfg_keep=true cfg_items=1y cfg_kw=ransomware; apply_config
@@ -790,6 +800,11 @@ swap_break() {
   web_id=$(cid web)
   if ! poll 60 bash -c 'docker logs "$0" 2>&1 | grep -q "grouping and retention starting"' "$worker_id"; then
     fail "the broken build ($1) did not start within 60 s"; return 1
+  fi
+  # The broken worker must actually run the engine (not idle behind another
+  # session's lock), or a negative proof would test the wrong build.
+  if ! poll 90 bash -c 'docker logs "$0" 2>&1 | grep -q "grouping engine active"' "$worker_id"; then
+    fail "the broken build ($1) never became the active grouping engine"; return 1
   fi
   if ! poll 60 bash -c "curl -sk --noproxy '*' --max-time 5 -o /dev/null -w '%{http_code}' -H 'Cookie: __Host-tt_session=$session' '$base_url/api/session' | grep -q 200"; then
     fail "the broken build ($1): web did not answer within 60 s"; return 1
