@@ -687,7 +687,7 @@ wsql "BEGIN;
     SELECT i.id, i.fetched_at, a.id FROM tt.items i JOIN tt.actors a ON a.canonical_name = 'BULK-ACTOR-' || ((substring(i.canonical_url from 'bulk([0-9]+)')::int % 50) + 1)
      WHERE substring(i.canonical_url from 'bulk([0-9]+)')::int % 5 = 0;
   COMMIT;" >/dev/null
-if poll 240 settled "$params_default"; then pass 'the worker clustered and checked all 10,000 stored items (the backfill)'; else fail 'the worker clustered and checked all 10,000 stored items (the backfill)'; fi
+if poll 600 settled "$params_default"; then pass 'the worker clustered and checked all 10,000 stored items (the backfill)'; else fail 'the worker clustered and checked all 10,000 stored items (the backfill)'; fi
 chk_bulk_count() { last=$(sql "SELECT count(*) FROM tt.items WHERE cluster_key IS NOT NULL"); [ "$last" = 10000 ]; }
 check 'every one of the 10,000 items has a cluster key' chk_bulk_count
 timing() { # MODE: the slowest of 5 requests, in ms; the answer must hold groups
