@@ -283,9 +283,11 @@ seed_grouping() {
   reset_data
   mk_item c1 fx-a 5 'zephyr router firmware advisory one' CVE-2030-0001
   mk_item c2 fx-b 4 'completely different vulnerability notice about gadgets' CVE-2030-0001
+  # t3 (the oldest) is inserted first: the engine clusters oldest first, so a
+  # pass that sees t1 or t2 has always seen t3 too, however slow the seeding.
+  mk_item t3 fx-a 120 'acme widget remote code execution flaw actively exploited'
   mk_item t1 fx-a 10 'acme widget remote code execution flaw actively exploited'
   mk_item t2 fx-a 8 'acme widget remote code execution flaw actively exploited in the wild'
-  mk_item t3 fx-a 120 'acme widget remote code execution flaw actively exploited'
   mk_item x1 fx-a 20 'quartz database injection bug disclosed' CVE-2030-0002
   mk_item x2 fx-a 18 'quartz database injection bug disclosed by researchers'
   mk_item x3 fx-b 19 'unrelated banking trojan campaign report' CVE-2030-0002
@@ -607,6 +609,9 @@ seed_iso() {
   rsql tt_web "INSERT INTO tt.users (username, auth_mode) VALUES ('e2e-ioc', 'passkey-only') ON CONFLICT DO NOTHING; INSERT INTO tt.tracked_iocs (type, value_norm, added_by) SELECT 'ipv4', '203.0.113.9', id FROM tt.users WHERE username='e2e-ioc'" >/dev/null
   mk_old r_iso 40 'a quiet old note for the isolation proof'
   sql "UPDATE tt.items SET watch_epoch = (SELECT watch_epoch FROM tt.grouping_state) WHERE canonical_url = 'http://fx/r_iso'" >/dev/null
+  # Let the engine finish with the item first: an engine update to it after the
+  # snapshot would make REPEATABLE READ fail with a serialization error instead.
+  poll 60 settled "$params_default" || true
 }
 # iso_case ISOLATION: as tt_worker, a transaction at that level takes its
 # snapshot, another session commits an ioc_hits row for the old item, then the
