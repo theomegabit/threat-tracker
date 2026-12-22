@@ -34,3 +34,28 @@ type Watchlist struct {
 type Extraction struct {
 	BenignDomains []string `yaml:"benign_domains" json:"benign_domains" jsonschema:"description=Extra domains (and their subdomains) that are never extracted as indicators"`
 }
+
+// Enrichment configures the vulnerability lookups the worker makes for the CVEs
+// it has extracted (design §6.1). Every lookup is off by default: nothing calls
+// out until it is turned on. The optional NVD API key lives in
+// integrations.nvd.api_key and is sent only to the official NVD host.
+type Enrichment struct {
+	NVD  EnrichmentNVD  `yaml:"nvd" json:"nvd" jsonschema:"description=CVSS/CWE/vendor/product from the NVD per CVE (cached)"`
+	EPSS EnrichmentFeed `yaml:"epss" json:"epss" jsonschema:"description=EPSS score and percentile from FIRST (batched)"`
+	KEV  EnrichmentFeed `yaml:"kev" json:"kev" jsonschema:"description=Known Exploited Vulnerabilities flag from the CISA catalog"`
+}
+
+// EnrichmentNVD is the per-CVE NVD lookup. The request rate follows the NVD
+// limits (5 per 30 s without an API key, 50 with one); DailyCap bounds the
+// calls in a day on top of that.
+type EnrichmentNVD struct {
+	Enabled  bool     `yaml:"enabled" json:"enabled"`
+	DailyCap int      `yaml:"daily_cap" json:"daily_cap" jsonschema:"minimum=1,maximum=20000,description=Most NVD requests in one UTC day"`
+	TTL      Duration `yaml:"ttl" json:"ttl" jsonschema:"description=How long a looked-up CVE is kept before it is asked about again (1h to 365d)"`
+}
+
+// EnrichmentFeed is a whole-feed refresh (EPSS or the KEV catalog).
+type EnrichmentFeed struct {
+	Enabled  bool     `yaml:"enabled" json:"enabled"`
+	Interval Duration `yaml:"interval" json:"interval" jsonschema:"description=How often the feed is fetched (1h to 30d)"`
+}

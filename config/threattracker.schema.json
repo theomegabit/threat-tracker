@@ -240,6 +240,64 @@
       "type": "object",
       "description": "Extraction of CVEs techniques actors and IOCs"
     },
+    "enrichment": {
+      "properties": {
+        "nvd": {
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "daily_cap": {
+              "type": "integer",
+              "maximum": 20000,
+              "minimum": 1,
+              "description": "Most NVD requests in one UTC day"
+            },
+            "ttl": {
+              "type": "string",
+              "pattern": "^[0-9]+(s|m|h|d|w|y)$",
+              "description": "How long a looked-up CVE is kept before it is asked about again (1h to 365d)"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "description": "CVSS/CWE/vendor/product from the NVD per CVE (cached)"
+        },
+        "epss": {
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "interval": {
+              "type": "string",
+              "pattern": "^[0-9]+(s|m|h|d|w|y)$",
+              "description": "How often the feed is fetched (1h to 30d)"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "description": "EPSS score and percentile from FIRST (batched)"
+        },
+        "kev": {
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "interval": {
+              "type": "string",
+              "pattern": "^[0-9]+(s|m|h|d|w|y)$",
+              "description": "How often the feed is fetched (1h to 30d)"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "description": "Known Exploited Vulnerabilities flag from the CISA catalog"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "description": "CVE enrichment from NVD EPSS and CISA KEV (each disabled by default)"
+    },
     "grouping": {
       "properties": {
         "mode": {

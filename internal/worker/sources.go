@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"log/slog"
+	"math/rand/v2" // nosemgrep: math-random-used -- used only to spread scheduled runs; nothing security-relevant depends on it
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -24,6 +25,26 @@ func runSources(ctx context.Context, logger *slog.Logger, version string, pool *
 		return
 	}
 	scale, tick := sources.E2ETiming()
+	enricher := &sources.Enricher{
+		Pool:   pool,
+		Logger: logger,
+		HTTP:   client,
+		Config: func() *config.Config {
+			cfg, _ := watcher.Current()
+			return cfg
+		},
+		Secret:    vault.secret,
+		Random:    rand.Float64,
+		TimeScale: scale,
+		RateScale: sources.E2ERateScale(),
+		Tick:      tick,
+	}
+	enrichDone := make(chan struct{})
+	go func() {
+		defer close(enrichDone)
+		enricher.Run(ctx)
+	}()
+	defer func() { <-enrichDone }()
 	engine, err := extractionEngine(logger, pool, watcher)
 	if err != nil {
 		logger.Error("extraction is not running", "err", err)

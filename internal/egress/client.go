@@ -124,6 +124,9 @@ type Request struct {
 	// back as a Response with Status 304 instead of an error.
 	ETag         string
 	LastModified string
+	// MaxBody, when positive and below the client's own cap, is a smaller cap on
+	// the decoded body for this request; the read stops one byte past it.
+	MaxBody int64
 }
 
 // Gate limits concurrent requests per destination. Enter is called with the
@@ -589,12 +592,16 @@ func (c *Client) Do(ctx context.Context, r Request) (*Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	body, err := io.ReadAll(io.LimitReader(reader, maxBody+1))
+	limit := maxBody
+	if r.MaxBody > 0 && r.MaxBody < limit {
+		limit = r.MaxBody
+	}
+	body, err := io.ReadAll(io.LimitReader(reader, limit+1))
 	if err != nil {
 		return nil, unwrap(err)
 	}
-	if int64(len(body)) > maxBody {
-		return nil, fmt.Errorf("%w (over %d bytes)", ErrTooLarge, maxBody)
+	if int64(len(body)) > limit {
+		return nil, fmt.Errorf("%w (over %d bytes)", ErrTooLarge, limit)
 	}
 	return &Response{
 		Status: resp.StatusCode, ContentType: contentType, Body: body,

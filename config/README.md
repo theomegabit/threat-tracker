@@ -56,6 +56,35 @@ private (`./secrets` 0700/0600, delivered by `make unlock`).
   "tls files: ... permission denied ... must be readable by uid 65532".
   Everything in `./certs` except `.gitkeep` is git-ignored.
 
+## Enrichment
+
+`enrichment` turns on the lookups that fill in the CVEs the extractor found (design §6.1). Every one is off by default and nothing calls out until it is on. A change takes effect without a restart.
+
+```yaml
+enrichment:
+  nvd:
+    enabled: false
+    daily_cap: 500      # 1 to 20000 requests a day
+    ttl: 7d             # ask again about a CVE after this long (1h to 365d)
+  epss:
+    enabled: false
+    interval: 1d        # 1h to 30d
+  kev:
+    enabled: false
+    interval: 1d        # 1h to 30d
+```
+
+- **NVD** reads `cves/2.0?cveId=…`, one CVE per request, newest-seen CVEs first. `cvss_v3` is the 3.1 base score (3.0 when there is no 3.1), `cvss_v4` the 4.0 score; in both the NVD's "Primary" entry wins over other sources'. `severity` is the band of the score of the newest CVSS version the CVE has (4.0, then 3.1, 3.0, 2.0) in lower case: none, low (0.1–3.9), medium (4.0–6.9), high (7.0–8.9), critical (9.0–10.0); CVSS 2.0 has no critical band. It is computed from the score, never copied from the response. `cwe` lists the CWE-nnn ids (the NVD placeholders `NVD-CWE-Other` and `NVD-CWE-noinfo` are left out). `vendors` and `products` come from the CPE 2.3 strings marked vulnerable, as lower-case names (a `*` or `-` is no name), deduplicated; at most 20 CWE ids, 25 vendors and 50 products are kept. A value the answer does not carry never replaces a stored one.
+- **Rate**: at most 5 requests in any 30 seconds, or 50 when `integrations.nvd` is enabled with an `api_key`. A 429 or 403 (and a server error or timeout) stops the lookup: for the `Retry-After` the server gave, else a growing wait that starts at 30 seconds and doubles to 10 minutes. `daily_cap` limits the requests in one UTC day (the count is `calls_today` in `tt.integration_state`).
+- **TTL and not found**: a looked-up CVE is asked about again after `ttl`. A CVE the NVD does not know is remembered for `ttl` or one day, whichever is shorter. An answer that cannot be used is retried after ten minutes.
+- **The key** (`integrations.nvd.api_key`) is sent only to the official host, `services.nvd.nist.gov` over https on port 443, exactly like the NVD source's key (see below). The NVD lookup also works with no key, at the lower rate.
+- **EPSS** asks FIRST's API (`api.first.org/data/v1/epss`) for the CVEs in `tt.cves`, 50 CVEs per request (the API takes a comma-separated list; its limit is the URL length), at most 2,000 CVEs (40 requests) per run, the oldest refresh first. A CVE the API has no score for keeps a null score. Scores and percentiles outside 0 to 1, or for a CVE that was not asked about, are dropped.
+- **KEV** reads the CISA catalog and sets `kev` and `kev_added_at` (the date CISA added it) for the CVEs it lists and clears them for CVEs it no longer lists. A catalog is refused as damaged, and every stored value is kept, if it has fewer than 500 usable entries, if it would clear every flagged CVE, or if it would leave fewer than half as many flagged CVEs as before when 20 or more were flagged (the net count is compared, so removals balanced by additions pass). A listed CVE whose date is missing or malformed stays flagged and keeps the date already stored.
+- **Daily allowance**: every NVD, EPSS and KEV request is counted in the database before it is sent; if the count cannot be saved or the day's allowance is used up, the request is not sent. EPSS and KEV have fixed internal ceilings (2,000 and 500 requests per UTC day) on top of their intervals.
+- A CVE that arrives after the daily EPSS or KEV run is picked up by an early run (at most one every ten minutes) rather than waiting a day.
+- **Status**: each lookup writes `enrichment-nvd`, `enrichment-epss` and `enrichment-kev` to `tt.integration_state`: calls today, the last run and the error category of the last run (`http_status: HTTP 429`, `parse: …`, `too_large`, `timeout`, …; never a server's words).
+- With the egress allowlist on, allow `services.nvd.nist.gov`, `api.first.org` and `www.cisa.gov`.
+
 ## Sources
 
 Each entry under `sources:` is one feed or API the worker polls. Add, edit,
