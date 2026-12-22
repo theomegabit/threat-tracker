@@ -699,17 +699,25 @@ CREATE TABLE tt.items_2020_01 PARTITION OF tt.items
   FOR VALUES FROM ('2020-01-01 00:00:00+00') TO ('2020-02-01 00:00:00+00');
 RESET ROLE;
 
+-- The function deletes an old item only if its watchlist result is current
+-- (the state row exists, the item carries its epoch and was extracted at its
+-- extractor version). Both seeded items are made current, so the hit-linked one
+-- survives only because of its ioc_hits row.
+INSERT INTO tt.grouping_state (only_row) VALUES (true) ON CONFLICT DO NOTHING;
+
 WITH new_item AS (
-  INSERT INTO tt.items (source_id, url_hash, content_hash, title, title_norm, fetched_at)
-  VALUES ('e2e-retention-unlinked', '', '', 'old unlinked', 'old unlinked', '2020-01-05 00:00:00+00')
+  INSERT INTO tt.items (source_id, url_hash, content_hash, title, title_norm, fetched_at, watch_epoch, extracted_version)
+  VALUES ('e2e-retention-unlinked', '', '', 'old unlinked', 'old unlinked', '2020-01-05 00:00:00+00',
+          (SELECT watch_epoch FROM tt.grouping_state), (SELECT extract_version FROM tt.grouping_state))
   RETURNING id, fetched_at
 )
 INSERT INTO tt.item_techniques (item_id, item_fetched_at, technique_id)
 SELECT id, fetched_at, 'T1001' FROM new_item;
 
 WITH new_item AS (
-  INSERT INTO tt.items (source_id, url_hash, content_hash, title, title_norm, fetched_at)
-  VALUES ('e2e-retention-hit', '', '', 'hit-linked old', 'hit-linked old', '2020-01-10 00:00:00+00')
+  INSERT INTO tt.items (source_id, url_hash, content_hash, title, title_norm, fetched_at, watch_epoch, extracted_version)
+  VALUES ('e2e-retention-hit', '', '', 'hit-linked old', 'hit-linked old', '2020-01-10 00:00:00+00',
+          (SELECT watch_epoch FROM tt.grouping_state), (SELECT extract_version FROM tt.grouping_state))
   RETURNING id
 ), new_ioc AS (
   INSERT INTO tt.tracked_iocs (type, value_norm, added_by)
@@ -744,6 +752,28 @@ SQL
     record_pass "retention deleted the unlinked item and its link rows, kept the hit-linked item, dropped the empty old partition"
   else
     record_fail "retention outcome was '$retention_out' (want '0|0|1|t|t')"
+  fi
+
+  # Negative proof: the hit-linked item is kept only by its ioc_hits row. With
+  # that row removed (inside a transaction that is rolled back) the same call
+  # deletes it, so the assertion above cannot pass for another reason.
+  neg_out=$(super_psql <<'SQL'
+BEGIN;
+DELETE FROM tt.ioc_hits WHERE item_id = (SELECT id FROM tt.items WHERE source_id = 'e2e-retention-hit');
+SELECT tt.retention_delete_items('30 days');
+SELECT count(*) FROM tt.items WHERE source_id = 'e2e-retention-hit';
+ROLLBACK;
+SQL
+  )
+  neg_out=$(printf '%s' "$neg_out" | tr '\n' ' ')
+  printf 'retention with the ioc_hits row removed (deleted, remaining; rolled back): %s\n' "$neg_out"
+  if [ "$neg_out" = "1 0" ] && [ "$(super_psql <<'SQL'
+SELECT count(*) FROM tt.items WHERE source_id = 'e2e-retention-hit';
+SQL
+)" = 1 ]; then
+    record_pass "without its ioc_hits row the hit-linked item is deleted (rolled back), so the ioc_hits row is what kept it"
+  else
+    record_fail "negative proof: '$neg_out' (want '1 0' and the item back after the rollback)"
   fi
 
   expect_denied "tt_worker tt.retention_delete_items('-1 day') is rejected" tt_worker \

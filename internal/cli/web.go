@@ -149,6 +149,7 @@ func runWeb(logger *slog.Logger) int {
 	}
 	authService.EnableSources(configFile, writer)
 	authService.EnableDashboards(configFile, writer)
+	authService.EnableItems(configFile)
 	defer func() { stop(); <-authService.Done() }()
 	cleanupDone := make(chan struct{})
 	var cleanupOnce sync.Once
