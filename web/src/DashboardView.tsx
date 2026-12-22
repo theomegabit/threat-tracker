@@ -9,6 +9,7 @@ import type { Bp } from './layout'
 import { PRESET_COUNT, presetTabs } from './presets'
 import { addTab, deleteTab, duplicateTab, MAX_NAME, MAX_TABS, moveTab, renameTab } from './tabs'
 import { CATALOG, WIDGET_TYPES } from './widgets'
+import WidgetBody from './widgets/WidgetBody'
 import type { WidgetType } from './widgets'
 import 'react-grid-layout/css/styles.css'
 import 'react-resizable/css/styles.css'
@@ -119,7 +120,7 @@ function Grid({ tab, edit }: { tab: Dashboard; edit: boolean }) {
           <span className="widget-title">{w.title || CATALOG[w.type].label}</span><span className="chip">{w.type}</span>
           {edit && <button className="widget-remove" aria-label={`Remove ${w.title || CATALOG[w.type].label}`} onMouseDown={e => e.stopPropagation()} onClick={() => sync.edit(ds => ds.map(d => d.id !== tab.id ? d : { ...d, widgets: d.widgets.filter(x => x.id !== w.id) }))}>Remove</button>}
         </div>
-        <p className="widget-body">Placeholder for the {CATALOG[w.type].label} widget. Its content arrives in a later release.</p>
+        <WidgetBody widget={w} tabId={tab.id} />
       </div>)}
     </Responsive>}
   </div>

@@ -3,6 +3,8 @@ import { QUERY_KEY } from './dashboards'
 import type { DashboardsData } from './dashboards'
 import { queryClient, sync } from './sync'
 
+const WIDGET_KEY = ['widget']
+
 /**
  * useConfigEvents listens to the server's change stream. A notice that the
  * config file changed (hash only; never content) makes the page read it again,
@@ -23,7 +25,10 @@ export function useConfigEvents() {
       let notice: { kind?: string; hash?: string } = {}
       try { notice = JSON.parse((e as MessageEvent<string>).data) as typeof notice } catch { return }
       if (notice.kind === 'resync' || (notice.kind === 'config' && notice.hash !== known())) void sync.reload()
+      if (notice.kind === 'resync') void queryClient.invalidateQueries({ queryKey: WIDGET_KEY })
     })
+    // Stored data changed (new items, enrichment): the widgets read again. The event carries no data.
+    source.addEventListener('items', () => { void queryClient.invalidateQueries({ queryKey: WIDGET_KEY }) })
     source.addEventListener('end', () => source.close())
     return () => source.close()
   }, [])

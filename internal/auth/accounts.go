@@ -50,6 +50,7 @@ func (s *Service) routes() {
 	s.route("PUT /api/items/{id}/marks", "full", (*request).putItemMarks)
 	s.route("GET /api/items/{id}/iocs.csv", "full", (*request).itemIOCsCSV)
 	s.route("GET /api/items/{id}/iocs.stix.json", "full", (*request).itemIOCsSTIX)
+	s.widgetRoutes()
 }
 func (q *request) setupAccount() {
 	var input struct {

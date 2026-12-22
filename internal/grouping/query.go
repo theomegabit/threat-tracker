@@ -37,6 +37,15 @@ type Query struct {
 	Limit  int
 	Cursor string
 	UserID int64
+	// Extra is an optional extra condition on the item alias "i", written as
+	// " AND ..." (the widgets' shared filters); ExtraArgs are its arguments,
+	// numbered from $4. It must come from code, never from a request.
+	Extra     string
+	ExtraArgs []any
+	// ScanLimit, when positive and below MaxScanItems, is how many of the newest
+	// items in the window are grouped (a widget that shows the newest groups
+	// does not need the whole window). The answer says Truncated when it cut.
+	ScanLimit int
 }
 
 // Item is one item of a group.
@@ -95,6 +104,10 @@ func Run(ctx context.Context, pool *pgxpool.Pool, q Query) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	scan := MaxScanItems
+	if q.ScanLimit > 0 && q.ScanLimit < scan {
+		scan = q.ScanLimit
+	}
 	user := q.UserID
 	if broken("api-hidden") {
 		user = 0 // the old behaviour: nobody's hidden marks are looked at
@@ -107,9 +120,9 @@ func Run(ctx context.Context, pool *pgxpool.Pool, q Query) (*Result, error) {
 		       (EXISTS (SELECT 1 FROM tt.item_watch w WHERE w.item_id = i.id) OR EXISTS (SELECT 1 FROM tt.ioc_hits h WHERE h.item_id = i.id))
 		  FROM tt.items i
 		 WHERE i.fetched_at >= $1
-		   AND NOT EXISTS (SELECT 1 FROM tt.item_marks m WHERE m.user_id = $2 AND m.item_id = i.id AND m.hidden)
+		   AND NOT EXISTS (SELECT 1 FROM tt.item_marks m WHERE m.user_id = $2 AND m.item_id = i.id AND m.hidden)`+q.Extra+`
 		 ORDER BY i.fetched_at DESC, i.id DESC
-		 LIMIT $3`, q.Since, user, MaxScanItems+1)
+		 LIMIT $3`, append([]any{q.Since, user, scan + 1}, q.ExtraArgs...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -127,8 +140,8 @@ func Run(ctx context.Context, pool *pgxpool.Pool, q Query) (*Result, error) {
 		return nil, err
 	}
 	res := &Result{Mode: q.Mode, Since: q.Since.UTC(), Groups: []Group{}}
-	if len(items) > MaxScanItems {
-		items, res.Truncated = items[:MaxScanItems], true
+	if len(items) > scan {
+		items, res.Truncated = items[:scan], true
 	}
 	groups := build(items, q.Mode)
 	// Newest group first; the key breaks ties, so a cursor names one position.
