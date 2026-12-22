@@ -308,7 +308,8 @@ snap_nvd() { sql "SELECT md5(string_agg(concat_ws('#', cve_id, cvss_v3, cvss_v4,
 snap_epss() { sql "SELECT md5(string_agg(concat_ws('#', cve_id, epss, epss_percentile), ';' ORDER BY cve_id)) FROM tt.cves"; }
 snap_kev() { sql "SELECT md5(string_agg(concat_ws('#', cve_id, kev, kev_added_at), ';' ORDER BY cve_id)) FROM tt.cves"; }
 last_error() { sql "SELECT coalesce(last_error, '') FROM tt.integration_state WHERE integration_id='$1'"; }
-worker_logs() { docker logs "$worker_id" 2>&1; }
+# worker_log_count: how many worker log lines contain the fixed string $1 (never prints the log).
+worker_log_count() { docker logs "$worker_id" 2>&1 | grep -cF -- "$1"; }
 
 # restart_worker: recreate the worker with the environment exported by the
 # caller (TT_SRC_IMAGE, TT_E2E_BREAK, TT_NVD_URL), unlock it and wait for enrichment.
@@ -437,7 +438,7 @@ chk_hostile_same() { last="before=$hostile_before after=$hostile_after"; [ -n "$
 chk_err_parse() { last=$(last_error enrichment-nvd); case $last in parse:*) true ;; *) false ;; esac; }
 chk_err_too_large() { last=$(last_error enrichment-nvd); [ "$last" = too_large ]; }
 chk_no_marker() {
-  last="db: $(sql "SELECT count(*) FROM tt.integration_state WHERE last_error LIKE '%SERVER-TEXT-MARKER%'") logs: $(worker_logs | grep -c SERVER-TEXT-MARKER)"
+  last="db: $(sql "SELECT count(*) FROM tt.integration_state WHERE last_error LIKE '%SERVER-TEXT-MARKER%'") logs: $(worker_log_count SERVER-TEXT-MARKER)"
   [ "$last" = 'db: 0 logs: 0' ]
 }
 chk_v3_kept() { last=$(sql "SELECT cvss_v3 FROM tt.cves WHERE cve_id='CVE-2021-44228'"); [ "$last" = 9.1 ]; }
@@ -467,12 +468,12 @@ chk_key_not_elsewhere() {
   [ "$last" = 'epss: none  kev: none ' ] && [ "$(fx_count epss.test)" -ge 1 ] && [ "$(fx_count kev.test)" -ge 1 ]
 }
 chk_key_not_logged() {
-  last="logs: $(worker_logs | grep -cF -- "$nvd_key") db: $(sql "SELECT count(*) FROM tt.integration_state WHERE last_error LIKE '%$nvd_key%'")"
+  last="logs: $(worker_log_count "$nvd_key") db: $(sql "SELECT count(*) FROM tt.integration_state WHERE last_error LIKE '%$nvd_key%'")"
   [ "$last" = 'logs: 0 db: 0' ]
 }
 # The mirror checks are only meaningful when the worker holds the key: a worker
 # that never got it would send none anywhere.
-key_held() { [ "$(worker_logs | grep -c 'integration key is not available')" = 0 ]; }
+key_held() { [ "$(worker_log_count 'integration key is not available')" = 0 ]; }
 chk_key_mirror() {
   last="requests: $(fx_count nvd2.test) keys: $(fx_log nvd2.test | cut -d' ' -f3 | sort -u | tr '\n' ' ') key held: $(key_held && echo yes || echo no)"
   key_held && [ "$(fx_count nvd2.test)" -ge 5 ] && [ "$(fx_log nvd2.test | cut -d' ' -f3 | sort -u)" = none ]
@@ -689,7 +690,7 @@ scn_acct() {
   apply_config
   sleep 14
   acct_n="$(fx_count nvd.test) $(fx_count epss.test) $(fx_count kev.test)"
-  acct_logged=$(worker_logs | grep -c 'could not count a call')
+  acct_logged=$(worker_log_count 'could not count a call')
   # The same stack with the writes allowed again does send them: the zero above
   # was the refusal, not a stalled lookup.
   sql 'DROP TRIGGER e2e_deny ON tt.integration_state' >/dev/null
