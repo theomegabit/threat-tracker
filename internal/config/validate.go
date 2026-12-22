@@ -388,6 +388,7 @@ func semanticIssues(c *Config) []Issue {
 	}
 
 	issues = append(issues, extractionIssues(&c.Extraction)...)
+	issues = append(issues, enrichmentIssues(&c.Enrichment)...)
 	issues = append(issues, sourceIssues(c.Sources)...)
 	issues = append(issues, integrationIssues(&c.Integrations)...)
 	issues = append(issues, iocProviderIssues(&c.IOCTracker.Providers)...)
@@ -1006,6 +1007,34 @@ func extractionIssues(e *Extraction) []Issue {
 				Path:    fmt.Sprintf("extraction.benign_domains[%d]", i),
 				Message: "must be a lower-case domain name such as example.com (letters, digits, dots and hyphens)",
 			})
+		}
+	}
+	return issues
+}
+
+// Bounds of the enrichment settings (design §6.1, §12.1).
+const (
+	maxNVDDailyCap = 20000
+	minNVDTTL      = 1 * hour
+	maxNVDTTL      = 365 * day
+	minFeedEvery   = 1 * hour
+	maxFeedEvery   = 30 * day
+)
+
+func enrichmentIssues(e *Enrichment) []Issue {
+	var issues []Issue
+	if e.NVD.DailyCap < 1 || e.NVD.DailyCap > maxNVDDailyCap {
+		issues = append(issues, Issue{Path: "enrichment.nvd.daily_cap", Message: fmt.Sprintf("must be between 1 and %d", maxNVDDailyCap)})
+	}
+	if e.NVD.TTL < minNVDTTL || e.NVD.TTL > maxNVDTTL {
+		issues = append(issues, Issue{Path: "enrichment.nvd.ttl", Message: "must be between 1h and 365d"})
+	}
+	for _, f := range []struct {
+		path string
+		v    EnrichmentFeed
+	}{{"enrichment.epss.interval", e.EPSS}, {"enrichment.kev.interval", e.KEV}} {
+		if f.v.Interval < minFeedEvery || f.v.Interval > maxFeedEvery {
+			issues = append(issues, Issue{Path: f.path, Message: "must be between 1h and 30d"})
 		}
 	}
 	return issues

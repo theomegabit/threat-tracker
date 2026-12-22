@@ -61,6 +61,21 @@ retention:
 extraction:
   benign_domains: []          # extra domains (and subdomains) never extracted as IOCs, e.g. [intranet.example.com]
 
+# CVE enrichment from public APIs. Every lookup is off until you turn it on.
+# The NVD lookup sends at most 5 requests per 30 s (50 with integrations.nvd.api_key)
+# and never more than daily_cap a day; the key goes only to services.nvd.nist.gov.
+enrichment:
+  nvd:                        # CVSS v3/v4, severity, CWE, vendors and products per CVE
+    enabled: false
+    daily_cap: 500            # 1 to 20000 requests a day
+    ttl: 7d                   # ask again about a CVE after this long (1h to 365d)
+  epss:                       # exploit-prediction score and percentile (FIRST, no key)
+    enabled: false
+    interval: 1d              # 1h to 30d
+  kev:                        # "known exploited" flag from the CISA catalog (no key)
+    enabled: false
+    interval: 1d              # 1h to 30d
+
 grouping:
   mode: cve+title             # cve+title | actor | none
   title_similarity: 0.6       # 0.3 to 0.95

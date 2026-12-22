@@ -90,7 +90,7 @@ fetch → parse → normalize → dedupe → extract → link & group → enrich
 2. Entries are normalized, sanitized to plain text, and deduplicated by canonical URL and content hash.
 3. The **extraction** engine refangs text (`hxxp`, `[.]`), then finds CVEs, ATT&CK technique IDs, known threat actors and campaigns, and IOCs. Private and reserved IPs, benign domains and other false positives are filtered out.
 4. Items are linked to **keys**: CVE IDs, actor and campaign names, and title-similarity clusters. Grouping happens when a list is queried, so switching modes is instant.
-5. **Enrichment** adds CVSS, CWE, affected products, EPSS and KEV status. Enabled integrations add discussion links.
+5. **Enrichment** adds CVSS, CWE, affected vendors and products (NVD), EPSS and KEV status to each CVE the extractor found, once you turn it on (see [Enrichment](#enrichment)). Enabled integrations add discussion links.
 6. Open dashboards update live over server-sent events.
 
 ### Architecture
@@ -311,6 +311,18 @@ Every source, including the built-ins, ships **disabled**, and you choose what t
 
 A poll is one conditional request through the egress proxy (at most two open to one host), keeps at most 200 items, and runs through the pipeline up to the live update: normalize (canonical URL, sanitized text, a believable date), deduplicate by URL hash then content hash (a story carried by two sources is stored once and both are recorded), store, and tell open dashboards over server-sent events (ids only, never item text). Add, edit, enable, disable or remove a source in the config file, or through the web API the settings pages will use, and it takes effect without a restart. Details, limits and the mapping syntax are in [config/README.md](config/README.md#sources).
 
+## Enrichment
+
+The CVEs the extractor finds are filled in from three public APIs. **All three are off by default**; turn each on under `enrichment` in the config file (see [config/README.md](config/README.md#enrichment)). A change applies without a restart.
+
+| Lookup | Reads | How often |
+|---|---|---|
+| NVD (`enrichment.nvd`) | CVSS v3 and v4 base scores, severity, CWE ids, vendors and products, one request per CVE | New CVEs, newest items first, and again after the TTL (7 days). At most 5 requests per 30 seconds (50 with an `integrations.nvd` key), a daily cap, and back-off on 429, 403, `Retry-After` and errors. A CVE the NVD does not know is remembered, not asked about every cycle. |
+| EPSS (`enrichment.epss`) | Score and percentile from FIRST, in batches of 50 CVEs | Daily, plus an early run when a CVE has never been scored |
+| KEV (`enrichment.kev`) | The CISA catalog: the flag and the date added, cleared again when CISA removes a CVE | Daily, plus an early run for a CVE never checked |
+
+All three answers are treated as hostile input: sizes and counts are capped, scores must be in range, and an answer that does not pass stores nothing, so a bad response never overwrites a good stored value. The NVD key is sent only to `services.nvd.nist.gov`. With the egress allowlist on, allow `services.nvd.nist.gov`, `api.first.org` and `www.cisa.gov`. Each lookup's status (calls today, last run, error category) is in `tt.integration_state`. `make enrich-e2e` proves the behaviour against local fixtures.
+
 ## Integrations
 
 Integrations add discussion links, social feeds and enrichment. **Every integration is disabled by default.** In the UI, turning one on reveals the fields it needs, its poll interval, a daily call cap, and a **Test** button. The same settings live under `integrations.<id>` in the config file. Nothing calls out until you turn it on.
@@ -472,6 +484,7 @@ ThreatTracker tests whole behaviours rather than small units:
 - **End-to-end tests** (Playwright against the real Docker Compose stack). They cover:
   - first-run setup and passkeys
   - each secrets provider
+  - CVE enrichment (`make enrich-e2e`: NVD, EPSS and KEV fixtures; off by default, the key only to the official host, rate limits, back-off, the daily cap, the TTL, KEV removals and hostile answers, each proven to fail on a deliberately broken build)
   - adding sources and checking extracted results against a fixed set of feeds (`make sources-e2e` covers the scheduler, every connector, deduplication, sanitizing, the web API and the event stream against local fixtures, with each key check proven to fail on a deliberately broken build)
   - grouping modes
   - dashboard layout persistence

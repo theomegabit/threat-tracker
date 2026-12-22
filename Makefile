@@ -18,7 +18,7 @@ GO_BUILD := CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(V
 .PHONY: help web build lint image sbom scan noshell config-e2e compose-e2e \
         init up unlock down logs restart backup \
         config-validate config-show security-check require-compose \
-        db-e2e config-versions-e2e secrets-e2e sealed-e2e keychain-e2e egress-e2e sources-e2e ui-e2e rotate-key extract-corpus extract-e2e refdata
+        db-e2e config-versions-e2e secrets-e2e sealed-e2e keychain-e2e egress-e2e sources-e2e ui-e2e rotate-key extract-corpus extract-e2e enrich-e2e refdata
 
 help: ## Show this help
 	@echo "ThreatTracker targets:"
@@ -182,6 +182,9 @@ extract-corpus: ## Run the extractor over the golden corpus; print precision and
 
 extract-e2e: ## Prove extraction end to end: link tables, idempotency, backfill, filters, caps, no runtime reference data, the refdata review tool
 	./scripts/extract-e2e.sh
+
+enrich-e2e: ## Prove CVE enrichment end to end against fixtures: NVD/EPSS/KEV values, off by default, key only to the official host, pacing, back-off, daily cap, TTL, hostile answers
+	./scripts/enrich-e2e.sh
 
 refdata: ## Release only: rebuild the bundled reference data snapshot from upstream (needs the internet), print the review report for the PR; fails on a canary, shape or shrink failure
 	go run ./cmd/gen-refdata

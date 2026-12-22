@@ -27,6 +27,9 @@ import (
 //
 //	sources-fixture PUBLIC-IP
 func RunE2E(args []string, _, stderr io.Writer) (int, bool) {
+	if len(args) > 0 && args[0] == "enrich-fixture" {
+		return runEnrichFixture(args[1:], stderr), true
+	}
 	if len(args) == 0 || args[0] != "sources-fixture" {
 		return 0, false
 	}
