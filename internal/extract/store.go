@@ -140,7 +140,14 @@ func Save(ctx context.Context, pool *pgxpool.Pool, it ItemRow, res Result) error
 				return err
 			}
 		}
-		_, err := tx.Exec(ctx, `UPDATE tt.items SET extracted_version = $3 WHERE id = $1 AND fetched_at = $2`, it.ID, it.FetchedAt, Version)
+		// The links just written are what the watchlist is checked against, so
+		// the item's watchlist result is stale: reset its epoch in this same
+		// transaction (the grouping worker evaluates it again).
+		upd := `UPDATE tt.items SET extracted_version = $3, watch_epoch = 0 WHERE id = $1 AND fetched_at = $2`
+		if broken("keep-watch-epoch") {
+			upd = `UPDATE tt.items SET extracted_version = $3 WHERE id = $1 AND fetched_at = $2`
+		}
+		_, err := tx.Exec(ctx, upd, it.ID, it.FetchedAt, Version)
 		return err
 	})
 }

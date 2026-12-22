@@ -380,6 +380,15 @@ func semanticIssues(c *Config) []Issue {
 		})
 	}
 
+	if c.Retention.AuditLog < 30*day || c.Retention.AuditLog > 10*year {
+		issues = append(issues, Issue{
+			Path:    "retention.audit_log",
+			Message: fmt.Sprintf("audit_log must be between 30d and 10y, got %s", c.Retention.AuditLog),
+		})
+	}
+	issues = append(issues, groupingIssues(&c.Grouping)...)
+	issues = append(issues, watchlistIssues(&c.Watchlist)...)
+
 	if c.IOCTracker.DefaultRecheck < 1*hour || c.IOCTracker.DefaultRecheck > 30*day {
 		issues = append(issues, Issue{
 			Path:    "ioc_tracker.default_recheck",
@@ -1035,6 +1044,48 @@ func enrichmentIssues(e *Enrichment) []Issue {
 	}{{"enrichment.epss.interval", e.EPSS}, {"enrichment.kev.interval", e.KEV}} {
 		if f.v.Interval < minFeedEvery || f.v.Interval > maxFeedEvery {
 			issues = append(issues, Issue{Path: f.path, Message: "must be between 1h and 30d"})
+		}
+	}
+	return issues
+}
+
+// groupingIssues checks the grouping settings (design §7).
+func groupingIssues(g *Grouping) []Issue {
+	var issues []Issue
+	switch g.Mode {
+	case "cve+title", "actor", "none":
+	default:
+		issues = append(issues, Issue{Path: "grouping.mode", Message: fmt.Sprintf("mode must be cve+title, actor or none, got %q", g.Mode)})
+	}
+	if g.TitleSimilarity < 0.3 || g.TitleSimilarity > 0.95 {
+		issues = append(issues, Issue{Path: "grouping.title_similarity", Message: fmt.Sprintf("title_similarity must be between 0.3 and 0.95, got %v", g.TitleSimilarity)})
+	}
+	if g.Window < 1*hour || g.Window > 30*day {
+		issues = append(issues, Issue{Path: "grouping.window", Message: fmt.Sprintf("window must be between 1h and 30d, got %s", g.Window)})
+	}
+	return issues
+}
+
+// maxWatchTerms and maxWatchTermLen bound the watchlist (design §7): each list
+// holds at most 500 entries of at most 128 characters.
+const (
+	maxWatchTerms   = 500
+	maxWatchTermLen = 128
+)
+
+func watchlistIssues(w *Watchlist) []Issue {
+	var issues []Issue
+	for _, l := range []struct {
+		name  string
+		terms []string
+	}{{"keywords", w.Keywords}, {"vendors", w.Vendors}, {"products", w.Products}, {"cves", w.CVEs}, {"actors", w.Actors}} {
+		if len(l.terms) > maxWatchTerms {
+			issues = append(issues, Issue{Path: "watchlist." + l.name, Message: fmt.Sprintf("at most %d entries, got %d", maxWatchTerms, len(l.terms))})
+		}
+		for i, t := range l.terms {
+			if len(t) > maxWatchTermLen {
+				issues = append(issues, Issue{Path: fmt.Sprintf("watchlist.%s[%d]", l.name, i), Message: fmt.Sprintf("an entry is at most %d characters", maxWatchTermLen)})
+			}
 		}
 	}
 	return issues

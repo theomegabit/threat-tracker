@@ -19,7 +19,9 @@ import (
 
 	"github.com/theomegabit/threat-tracker/internal/config"
 	"github.com/theomegabit/threat-tracker/internal/db"
+	"github.com/theomegabit/threat-tracker/internal/grouping"
 	"github.com/theomegabit/threat-tracker/internal/secrets"
+	"github.com/theomegabit/threat-tracker/internal/sources"
 )
 
 const (
@@ -111,7 +113,21 @@ func Run(ctx context.Context, logger *slog.Logger, version string) error {
 		}
 		logger.Info("worker secrets loaded", "file_refs", loaded, "was_locked", wasLocked)
 		pingDatabase(workerCtx, logger, &healthy, unlockAudit(len(files), wasLocked), func(ctx context.Context, pool *pgxpool.Pool) {
-			runSources(ctx, logger, version, pool, watcher, vault)
+			// Grouping (title clusters, watchlist hits) and retention run on
+			// the same pool, whether or not the sources can start.
+			scale, tick := sources.E2ETiming()
+			groups := grouping.New(pool, logger, func() *config.Config {
+				cfg, _ := watcher.Current()
+				return cfg
+			}, scale)
+			groupTick := 15 * time.Second
+			if tick > 0 {
+				groupTick = tick * 5
+			}
+			groupingDone := make(chan struct{})
+			go func() { defer close(groupingDone); groups.Run(ctx, groupTick) }()
+			defer func() { <-groupingDone }()
+			runSources(ctx, logger, version, pool, watcher, vault, groups)
 		})
 	}()
 

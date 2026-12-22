@@ -67,6 +67,7 @@ type Service struct {
 	sealer            *configSealer
 	sources           *sourceAPI
 	dashboards        *dashboardAPI
+	items             *itemAPI
 	mux               *http.ServeMux
 	done              chan struct{}
 }

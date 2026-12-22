@@ -55,8 +55,8 @@ network:
 # ── Data ──────────────────────────────────────────────────────────────────
 retention:
   items: 1y                   # 7d to 7y
-  keep_watchlist_hits: true
-  audit_log: 2y
+  keep_watchlist_hits: true   # keep items that match the watchlist; items linked to a tracked IOC hit are always kept
+  audit_log: 2y               # 30d to 10y
 
 extraction:
   benign_domains: []          # extra domains (and subdomains) never extracted as IOCs, e.g. [intranet.example.com]
@@ -79,11 +79,14 @@ enrichment:
 grouping:
   mode: cve+title             # cve+title | actor | none
   title_similarity: 0.6       # 0.3 to 0.95
-  window: 72h
+  window: 72h                 # 1h to 30d; a similar title only joins a cluster fetched this recently
 
 appearance:
   theme: auto                 # light | dark | auto
 
+# A watchlist hit is an item whose title or text has a keyword as a whole word (any case), whose CVEs
+# belong to a listed vendor or product, that names a listed CVE, or that mentions a listed actor (or alias).
+# At most 500 entries of 128 characters in each list.
 watchlist:
   keywords: [ransomware, "zero-day"]
   vendors: [fortinet, ivanti]

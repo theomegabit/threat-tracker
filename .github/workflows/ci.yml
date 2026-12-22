@@ -446,6 +446,52 @@ jobs:
       - name: Enrichment end-to-end
         run: make enrich-e2e
 
+  grouping-e2e:
+    name: grouping-e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          # No go.sum until the module gains dependencies (see lint job).
+          cache: false
+
+      # Record what the suite ran on.
+      - name: Record Docker and host tools
+        run: |
+          docker version --format 'docker {{.Client.Version}} / engine {{.Server.Version}}'
+          docker compose version
+          docker buildx version
+          docker info --format '{{.OSType}} {{.Architecture}} {{json .SecurityOptions}}'
+          python3 --version
+
+      # web/dist is git-ignored and embedded via go:embed.
+      - name: Build web assets
+        run: make web
+
+      # The suite needs no real internet and no feed: fixture items are written
+      # to the database as the roles that own them, and the worker's own passes
+      # (clusters, watchlist hits, retention) run on them. It runs the retention
+      # job every 60 s instead of nightly (an e2e build only), proves each key
+      # check against a deliberately broken build too, and prints which check
+      # failed, never a secret value; every log it shows goes through a redactor.
+      - name: Grouping and retention end-to-end
+        run: make grouping-e2e
+
   image:
     name: image
     needs:
@@ -456,6 +502,7 @@ jobs:
       - ui-e2e
       - extract-e2e
       - enrich-e2e
+      - grouping-e2e
       - extract-corpus
     runs-on: ubuntu-latest
     timeout-minutes: 30

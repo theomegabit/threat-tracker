@@ -44,6 +44,7 @@ func (s *Service) routes() {
 	s.route("GET /api/dashboards", "full", (*request).getDashboards)
 	s.route("PUT /api/dashboards", "full", (*request).putDashboards)
 	s.route("PUT /api/appearance", "full", (*request).putAppearance)
+	s.route("GET /api/items", "full", (*request).listItems)
 }
 func (q *request) setupAccount() {
 	var input struct {

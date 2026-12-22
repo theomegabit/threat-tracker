@@ -11,6 +11,7 @@ import (
 	"github.com/theomegabit/threat-tracker/internal/config"
 	"github.com/theomegabit/threat-tracker/internal/egress"
 	"github.com/theomegabit/threat-tracker/internal/extract"
+	"github.com/theomegabit/threat-tracker/internal/grouping"
 	"github.com/theomegabit/threat-tracker/internal/sources"
 )
 
@@ -18,7 +19,7 @@ import (
 // ends. Every fetch goes through the egress client, which talks only to the
 // egress proxy; without a proxy configured the scheduler does not start (it
 // never falls back to a direct connection).
-func runSources(ctx context.Context, logger *slog.Logger, version string, pool *pgxpool.Pool, watcher *config.Watcher, vault *sealedVault) {
+func runSources(ctx context.Context, logger *slog.Logger, version string, pool *pgxpool.Pool, watcher *config.Watcher, vault *sealedVault, groups *grouping.Engine) {
 	client, err := egress.NewFromEnv(version)
 	if err != nil {
 		logger.Error("sources are not running: the worker has no egress proxy", "err", err)
@@ -59,10 +60,14 @@ func runSources(ctx context.Context, logger *slog.Logger, version string, pool *
 			cfg, _ := watcher.Current()
 			return cfg
 		},
-		Secret:     vault.secret,
-		AfterStore: engine.AfterStore,
-		TimeScale:  scale,
-		Tick:       tick,
+		Secret: vault.secret,
+		// Extraction first, then the item's groups and watchlist hits.
+		AfterStore: func(ctx context.Context, src config.Source, ids []int64) {
+			engine.AfterStore(ctx, src, ids)
+			groups.AfterStore(ctx, ids)
+		},
+		TimeScale: scale,
+		Tick:      tick,
 	}
 	// The database may not be reachable yet (or for a while): start again until
 	// it works or the worker stops.
