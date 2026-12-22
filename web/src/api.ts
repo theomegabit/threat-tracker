@@ -6,8 +6,9 @@ export class ApiError extends Error {
   constructor(message: string, status: number, body: Record<string, unknown>) { super(message); this.status = status; this.body = body }
 }
 export interface Session { authenticated: boolean; setup?: boolean; defaultMode?: string; username?: string; mode?: string; enrolment?: boolean; csrf: string; reauthenticated?: boolean }
-export async function api<T>(path: string, method = 'GET', data?: unknown): Promise<T> {
-  const response = await fetch(`/api/${path}`, { method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', ...(method === 'GET' ? {} : { 'X-TT-CSRF': csrf }) }, ...(data === undefined ? {} : { body: JSON.stringify(data) }) })
+/** api calls the server. `passive` marks a GET that is not user activity (it does not extend the session's idle time). */
+export async function api<T>(path: string, method = 'GET', data?: unknown, passive = false): Promise<T> {
+  const response = await fetch(`/api/${path}`, { method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', ...(method === 'GET' ? (passive ? { 'X-TT-Passive': '1' } : {}) : { 'X-TT-CSRF': csrf }) }, ...(data === undefined ? {} : { body: JSON.stringify(data) }) })
   const body = await response.json()
   if (body.csrf) csrf = body.csrf
   if ((response.status === 401 || (response.status === 403 && ['CSRF check failed', 'passkey enrolment required'].includes(body.error)))) window.dispatchEvent(new Event('tt-session-expired'))

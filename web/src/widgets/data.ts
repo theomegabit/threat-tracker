@@ -30,9 +30,9 @@ export function query(filters: Filters, extra: Record<string, string> = {}): str
 /** The endpoint of a widget type (one per kind; "items" is the list behind Count and the timeline bars). */
 export type Endpoint = Exclude<WidgetType, 'social' | 'most-discussed' | 'ioc-hits'> | 'items'
 
-/** useWidget reads one widget endpoint. It reads again when the server says stored data changed (see useConfigEvents). */
+/** useWidget reads one widget endpoint. It reads again when the server says stored data changed (see useConfigEvents); these reads are passive, so an unattended dashboard still reaches the idle sign-out. */
 export function useWidget<T>(endpoint: Endpoint, qs: string, enabled = true) {
-  return useQuery({ queryKey: ['widget', endpoint, qs], queryFn: () => api<T>(`widgets/${endpoint}?${qs}`), enabled, retry: false, refetchOnWindowFocus: false, staleTime: 15_000 })
+  return useQuery({ queryKey: ['widget', endpoint, qs], queryFn: () => api<T>(`widgets/${endpoint}?${qs}`, 'GET', undefined, true), enabled, retry: false, refetchOnWindowFocus: false, staleTime: 15_000 })
 }
 
 export interface Item { id: number; title: string; source: string; fetched_at: string; cvss: number | null; epss: number | null; kev: boolean; source_count?: number; ioc_count?: number; reasons?: string[] }

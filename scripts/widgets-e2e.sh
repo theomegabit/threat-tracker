@@ -419,4 +419,22 @@ else
   fail 'every widget endpoint answers a database of 10,000+ items in under 300 ms (see the timings above)'
 fi
 
+# Widget reads are passive (X-TT-Passive): they refresh on their own when new
+# items arrive, so they must not count as user activity, or an unattended
+# dashboard would never reach the idle sign-out. A passive read leaves the
+# session's last-seen time alone; an ordinary request moves it (the control).
+session_age() { sql "SELECT extract(epoch FROM now() - last_seen_at)::int FROM tt.sessions WHERE id_hash = sha256(convert_to('$TT_UI_SESSION', 'UTF8'))"; }
+get_code() { curl -sk --noproxy '*' --max-time 20 -o /dev/null -w '%{http_code}' -H "Cookie: __Host-tt_session=$TT_UI_SESSION" "$@"; }
+chk_passive() {
+  sql "UPDATE tt.sessions SET last_seen_at = now() - interval '10 minutes' WHERE id_hash = sha256(convert_to('$TT_UI_SESSION', 'UTF8'))" >/dev/null
+  local c1 a1 c2 a2
+  c1=$(get_code -H 'X-TT-Passive: 1' "$TT_UI_URL/api/widgets/severity?window=7d")
+  a1=$(session_age)
+  c2=$(get_code "$TT_UI_URL/api/dashboards")
+  a2=$(session_age)
+  last="passive read $c1, age after it ${a1}s; ordinary read $c2, age after it ${a2}s"
+  [ "$c1" = 200 ] && [ "$a1" -ge 590 ] && [ "$c2" = 200 ] && [ "$a2" -lt 60 ]
+}
+if chk_passive; then pass 'a passive widget read does not count as activity (last-seen unchanged); an ordinary request does'; else fail 'a passive widget read does not count as activity'; printf '     %s\n' "$last"; fi
+
 [ "$failed" -eq 0 ]

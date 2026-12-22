@@ -119,8 +119,9 @@ type request struct {
 	key     [32]byte
 	user    *user
 	pre     *preSession
-	// passive: the request is an open event stream, not user activity, so it
-	// neither extends the session's idle time nor writes last-seen.
+	// passive: the request is not user activity (an open event stream, or a GET
+	// marked X-TT-Passive), so it neither extends the session's idle time nor
+	// writes last-seen.
 	passive bool
 }
 
@@ -293,7 +294,13 @@ func (s *Service) Handler() http.Handler {
 			jsonError(w, 503, "authentication unavailable")
 			return
 		}
-		req := &request{w: w, r: r, s: s}
+		// A GET marked X-TT-Passive (the widgets' data reads, which refresh on
+		// their own when new items arrive) is not user activity: it is
+		// authenticated and held to the idle limit like any request, but does
+		// not extend the session's idle time. The header can only make a
+		// session expire sooner, so it is honoured from any client.
+		passive := r.Method == http.MethodGet && r.Header.Get("X-TT-Passive") == "1"
+		req := &request{w: w, r: r, s: s, passive: passive}
 		if err := req.loadSession(); err != nil {
 			jsonError(w, 503, "authentication unavailable")
 			return

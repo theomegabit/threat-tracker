@@ -567,28 +567,17 @@ func (q *request) widgetTechniques(ctx context.Context, f widgetFilters, now tim
 	return map[string]any{"techniques": list}, rows.Err()
 }
 
-// defang makes an indicator safe to show: it can be read and copied but not
-// followed. The page shows it as plain text, never as a link.
-func defang(kind, v string) string {
+// widgetDefang makes an indicator safe to show in a widget: the same defanging
+// as item detail (defang, itemdetail_ioc.go), after capping very long values.
+// The page shows it as plain text, never as a link.
+func widgetDefang(kind, v string) string {
 	if utf8.RuneCountInString(v) > 200 {
 		v = string([]rune(v)[:200]) + "…"
 	}
 	if sources.Broken("wgt-nodefang") {
 		return v
 	}
-	switch kind {
-	case "url":
-		if len(v) >= 4 && strings.EqualFold(v[:4], "http") {
-			v = "hxxp" + v[4:]
-		}
-		v = strings.ReplaceAll(v, "://", "[://]")
-		v = strings.ReplaceAll(v, ".", "[.]")
-	case "domain", "ipv4", "filename":
-		v = strings.ReplaceAll(v, ".", "[.]")
-	case "email":
-		v = strings.ReplaceAll(strings.ReplaceAll(v, "@", "[@]"), ".", "[.]")
-	}
-	return v
+	return defang(kind, v)
 }
 
 // widgetIOCSummary answers the IOC summary: counts by type and the newest
@@ -640,7 +629,7 @@ func (q *request) widgetIOCSummary(ctx context.Context, f widgetFilters, now tim
 		if err := rows.Scan(&n.Type, &n.Value, &n.SeenAt, &n.Mentions); err != nil {
 			return nil, err
 		}
-		n.Value = defang(n.Type, n.Value)
+		n.Value = widgetDefang(n.Type, n.Value)
 		list = append(list, n)
 	}
 	return map[string]any{"by_type": byType, "newest": list}, rows.Err()

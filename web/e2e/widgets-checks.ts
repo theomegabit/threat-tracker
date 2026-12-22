@@ -262,14 +262,16 @@ export async function checkActorsTechniques(page: Page) {
 
 /** IOC counts by type match SQL; the newest values are defanged and nothing in the widget is a link. */
 export async function checkIocSummary(page: Page) {
+  const read = page.waitForRequest(r => r.url().includes('/api/widgets/ioc-summary'))
   await show(page, [{ id: 'io', type: 'ioc-summary', filters: { window: '7d' } }])
+  expect((await read).headers()['x-tt-passive']).toBe('1') // widget reads are passive: they do not extend the session's idle time
   const types = Object.fromEntries(lines(`SELECT x.type, count(DISTINCT x.id) FROM tt.items i JOIN tt.item_iocs ii ON ii.item_id = i.id JOIN tt.iocs x ON x.id = ii.ioc_id WHERE ${ago('7 days')} AND ${VISIBLE} GROUP BY 1`).map(l => { const [n, c] = l.split('|'); return [n, Number(c)] }))
   expect(types).toEqual({ ipv4: 2, domain: 2, url: 1, sha256: 1, email: 1 })
   for (const [t, n] of Object.entries(types)) expect(await attr(page, 'io', `li[data-ioc-type="${t}"]`, 'data-count')).toBe(n)
   const texts = await widget(page, 'io').locator('li[data-ioc] code').allTextContents()
   expect(texts.length).toBe(Object.values(types).reduce((a, b) => a + b, 0))
-  for (const t of texts) expect(t.replace(/\[(\.|@|:\/\/)\]/g, '')).not.toMatch(/[.@]|:\/\/|^https?/i) // once the brackets are taken out, no dot, at-sign or scheme is left to follow
-  expect(texts).toContain('hxxp[://]evil[.]example[.]net/payload[.]exe')
+  for (const t of texts) expect(t.replace(/\[(\.|@|:|:\/\/)\]/g, '').replace(/^hxxps?:\/\//i, '')).not.toMatch(/[.@]|:\/\/|^https?/i) // once the brackets and the hxxp scheme are taken out, no dot, at-sign or scheme is left to follow
+  expect(texts).toContain('hxxp://evil[.]example[.]net/payload[.]exe')
   expect(texts).toContain('203[.]0[.]113[.]9')
   await expect(widget(page, 'io').locator('a')).toHaveCount(0)
 }

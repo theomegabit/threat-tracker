@@ -84,6 +84,10 @@ export async function checkStaleBaseRefused(page: Page) {
   renameTabByHand(0, 'Newer by hand')
   await until('hash moved', () => fileHash() !== stale)
   const after = fileHash()
+  // Wait until the server itself has read the whole edited file: through a
+  // macOS bind mount a rename is not always seen atomically, and a save that
+  // read a half-replaced file would be refused for the wrong reason.
+  await until('server sees the edit', async () => (await call(page, 'dashboards')).body.hash === after)
   const r = await call(page, 'dashboards', 'PUT', { base: stale, dashboards: [{ id: 'overwrite', name: 'Overwrite', widgets: [] }] }, await csrfToken(page))
   expect(r.status).toBe(409)
   expect(fileHash()).toBe(after)
