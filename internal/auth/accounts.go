@@ -45,6 +45,11 @@ func (s *Service) routes() {
 	s.route("PUT /api/dashboards", "full", (*request).putDashboards)
 	s.route("PUT /api/appearance", "full", (*request).putAppearance)
 	s.route("GET /api/items", "full", (*request).listItems)
+	// Item detail (design §8.4): one contiguous block.
+	s.route("GET /api/items/{id}", "full", (*request).getItem)
+	s.route("PUT /api/items/{id}/marks", "full", (*request).putItemMarks)
+	s.route("GET /api/items/{id}/iocs.csv", "full", (*request).itemIOCsCSV)
+	s.route("GET /api/items/{id}/iocs.stix.json", "full", (*request).itemIOCsSTIX)
 	s.widgetRoutes()
 }
 func (q *request) setupAccount() {
