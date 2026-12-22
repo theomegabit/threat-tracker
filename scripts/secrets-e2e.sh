@@ -398,14 +398,18 @@ check 'negative: a plain open of that FIFO hangs (cat is still blocked after 2 s
 
 cat >"$scratch/lockrace.sh" <<'SH'
 #!/usr/bin/env bash
-# lockrace.sh REPO LOCKFILE INSIDE OUT MODE: take the lock the way unlock.sh does
-# (MODE locked) or not at all (MODE bare), hold it briefly, and record whether
-# another holder was inside at the same time.
+# lockrace.sh REPO LOCKFILE INSIDE OUT MODE BARRIER: take the lock the way
+# unlock.sh does (MODE locked) or not at all (MODE bare), hold it briefly, and
+# record whether another holder was inside at the same time. Every contender
+# first reports ready (BARRIER/ready.PID) and waits for BARRIER/go, so all of
+# them race at the same moment however slowly each one started.
 set -uo pipefail
-repo=$1 lock_file=$2 inside=$3 out=$4 mode=$5
+repo=$1 lock_file=$2 inside=$3 out=$4 mode=$5 barrier=$6
 . "$repo/scripts/secrets-common.sh"
 lock_timeout=120
 holds_lock=0
+: >"$barrier/ready.$$"
+for _ in $(seq 1 600); do [ -e "$barrier/go" ] && break; sleep 0.05; done
 if [ "$mode" = locked ]; then acquire_lock 2>/dev/null; fi
 mkdir "$inside" 2>/dev/null || echo 'VIOLATION two holders at once' >>"$out"
 sleep 0.3
@@ -416,14 +420,21 @@ SH
 chmod +x "$scratch/lockrace.sh"
 race_dir="$scratch/race"
 mkdir -p "$race_dir"
-race_round() { # mode contenders: all started together
-  local mode=$1 n=$2 pids=() out="$race_dir/out"
-  rm -rf "$race_dir/inside" "$out"
+race_round() { # mode contenders: all released together through a barrier
+  local mode=$1 n=$2 pids=() out="$race_dir/out" barrier="$race_dir/barrier" ready
+  rm -rf "$race_dir/inside" "$out" "$barrier"
+  mkdir -p "$barrier"
   : >"$out"
   for _ in $(seq 1 "$n"); do
-    "$scratch/lockrace.sh" "$repo_root" "$race_dir/lock" "$race_dir/inside" "$out" "$mode" &
+    "$scratch/lockrace.sh" "$repo_root" "$race_dir/lock" "$race_dir/inside" "$out" "$mode" "$barrier" &
     pids+=($!)
   done
+  for _ in $(seq 1 600); do
+    ready=$(find "$barrier" -name 'ready.*' | wc -l)
+    [ "$ready" -ge "$n" ] && break
+    sleep 0.05
+  done
+  : >"$barrier/go"
   wait "${pids[@]}"
 }
 race_clean() { # contenders
