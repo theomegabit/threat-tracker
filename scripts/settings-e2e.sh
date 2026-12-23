@@ -15,9 +15,14 @@
 # session token and the CSRF token stay in the environment, and every log shown
 # on a failure goes through redact().
 #
-# Negative proofs: one image is built with the e2e and brokensrc tags; four
+# The secrets wizard and the locked banner (design §4.7): after first-run setup
+# the wizard shows the provider, tests it through the worker (counts and YAML
+# paths only), changes it only with a fresh re-authentication, and shows once;
+# the banner appears after the worker restarts locked and clears after unlock.
+#
+# Negative proofs: one image is built with the e2e and brokensrc tags; six
 # faults are switched on one at a time (TT_E2E_BREAK) and the matching check must
-# show the forbidden behaviour each time. A full run must execute all four (it
+# show the forbidden behaviour each time. A full run must execute all six (it
 # counts them).
 #
 # Needs bash, Docker with Compose, Go, Node/npm, Python 3, curl, openssl.
@@ -37,7 +42,7 @@ export npm_config_cache="${npm_config_cache:-$scratch/npm-cache}"
 export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$scratch/browsers}"
 stack_up=0
 neg_ran=0
-neg_expected=4 # the number of expect_leak calls below; update it with the list
+neg_expected=6 # the number of expect_leak calls below; update it with the list
 browser_container="$project-browser"
 images=("$project:local" "$project-postgres:local" "$project-smokescreen:local" "$project-broken:local")
 pinned_playwright_image='mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe' # as in ui-e2e and auth-e2e
@@ -455,6 +460,19 @@ chk_grants() {
   [ -n "$a" ] && [[ $a != *'permission denied'* ]] && [[ $b == *'permission denied'* ]] && [[ $c == *'permission denied'* ]] && [[ $d == *'permission denied'* ]] && [[ $e == *'permission denied'* ]] && [[ $f == *'permission denied'* ]]
 }
 check 'web can read only id, at, origin and file_hash of config_versions (not the diff or the actor), and still cannot update or delete; the worker still cannot read it' chk_grants
+chk_worker_status_grants() {
+  a=$(websql "SELECT locked FROM tt.worker_status")
+  b=$(websql "UPDATE tt.worker_status SET locked = false")
+  c=$(websql "INSERT INTO tt.worker_status (heartbeat_at) VALUES (now())")
+  d=$(websql "INSERT INTO tt.secrets_test_requests (only_row) VALUES (true) ON CONFLICT DO NOTHING")
+  e=$(websql "INSERT INTO tt.secrets_test_requests (only_row, requested_at) VALUES (true, now() - interval '1 day') ON CONFLICT DO NOTHING")
+  f=$(websql "DELETE FROM tt.secrets_test_requests")
+  g=$(wsql "INSERT INTO tt.secrets_test_requests (only_row) VALUES (true)")
+  sql "DELETE FROM tt.secrets_test_requests" >/dev/null
+  last="web SELECT: ${a:0:40} | UPDATE: $b | INSERT status: $c | request: ${d:0:40} | request with a time: $e | DELETE request: $f | worker INSERT request: $g"
+  [[ $a != *'permission denied'* ]] && [[ $b == *'permission denied'* ]] && [[ $c == *'permission denied'* ]] && [[ $d != *'permission denied'* ]] && [[ $e == *'permission denied'* ]] && [[ $f == *'permission denied'* ]] && [[ $g == *'permission denied'* ]]
+}
+check 'web can read the worker status and ask for one secrets test (naming nothing, no time), but cannot write the status or drop a request; the worker cannot ask for a test' chk_worker_status_grants
 
 # ── Browser ───────────────────────────────────────────────────────────────
 # A clean file and the five items; the browser run drives every page.
@@ -559,6 +577,22 @@ expect_leak set-refuse 'with the section refusal removed a PUT to /api/settings/
 expect_leak set-noconflict 'with the base hash ignored a save against a stale file is accepted' scn_noconflict leak_noconflict
 expect_leak set-csrf 'with the CSRF check skipped a save without the header is accepted' scn_csrf leak_csrf
 expect_leak set-auditleak 'with the audit summary replaced by the stored detail the audit answer leaks a stored value' scn_auditleak leak_auditleak
+scn_nofresh() {
+  sql "UPDATE tt.sessions SET reauth_at = now() - interval '1 hour' WHERE id_hash = sha256(convert_to('$TT_UI_SESSION', 'UTF8'))" >/dev/null
+  req GET settings/secrets-provider
+  req PUT settings/secrets-provider "{\"base\":\"$(resp_get hash)\",\"values\":{\"provider\":\"sealed\"}}"
+  nofresh_code=$code
+}
+leak_nofresh() { last="provider change with a re-authentication an hour old: $nofresh_code; the file names sealed: $(grep -c 'provider: sealed' "$TT_CONFIG")"; [ "$nofresh_code" = 200 ] && grep -q 'provider: sealed' "$TT_CONFIG"; }
+scn_nostale() {
+  "${compose[@]}" stop worker >"$scratch/stop.log" 2>&1
+  sleep 30
+  req GET worker/status
+  nostale_state=$(resp_get state)
+}
+leak_nostale() { last="worker stopped 30 s; web reports: $nostale_state"; [ "$nostale_state" = ok ]; }
+expect_leak sw-nofresh 'with the fresh re-authentication skipped the secrets provider changes with an old one' scn_nofresh leak_nofresh
+expect_leak sw-nostale 'with the heartbeat age ignored a stopped worker is reported unlocked' scn_nostale leak_nostale
 printf 'negative proofs executed: %s (expected %s)\n' "$neg_ran" "$neg_expected"
 if [ "$neg_ran" -eq "$neg_expected" ]; then pass "every negative proof ran ($neg_ran of $neg_expected)"; else fail "negative proofs executed: $neg_ran, expected $neg_expected"; fi
 swap_normal || fail 'restart the real build'

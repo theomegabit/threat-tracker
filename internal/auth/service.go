@@ -39,7 +39,9 @@ const stateLimit = 10000
 // Only map access uses mu.
 // Per-session locks serialize ceremonies; SQL protects cross-process invariants.
 type Service struct {
-	mu                sync.Mutex
+	mu sync.Mutex
+	// lastSecretsTest spaces secrets test requests (under mu).
+	lastSecretsTest   time.Time
 	stateMu           sync.Mutex
 	hashSlots         chan struct{}
 	preKey            []byte

@@ -136,6 +136,9 @@ test('real database and browser auth contract', async ({ page, context }) => {
     await page.getByLabel('Passkey name', { exact: true }).fill('First passkey')
     await page.getByRole('button', { name: 'Register passkey', exact: true }).click()
     await proof('setup registers password and virtual passkey, rotates session, signs in and audits (b)', async () => {
+      // The first-run secrets step (design §4.7) shows once, after the first passkey.
+      await expect(page.getByRole('heading', { name: 'Where your secrets live' })).toBeVisible()
+      await page.getByRole('button', { name: 'Continue', exact: true }).click()
       await signedIn(page)
       expect((await call(page, 'home')).status).toBe(200)
       expect(sql("SELECT count(*) FROM tt.audit_log WHERE action='auth.setup'")).toBe('1')

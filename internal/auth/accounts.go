@@ -55,6 +55,14 @@ func (s *Service) routes() {
 	s.route("GET /api/settings/session-policy", "full", (*request).getAuthPolicy)
 	s.route("PUT /api/settings/session-policy", "full", (*request).putAuthPolicy)
 	s.route("GET /api/settings/secrets-status", "full", (*request).getSecretsStatus)
+	// The secrets wizard, the secrets provider and the locked banner; see
+	// secrets_wizard.go.
+	s.route("GET /api/settings/secrets-provider", "full", (*request).getSecretsProvider)
+	s.route("PUT /api/settings/secrets-provider", "full", (*request).putSecretsProvider)
+	s.route("GET /api/secrets/wizard", "full", (*request).getSecretsWizard)
+	s.route("POST /api/secrets/wizard/done", "full", (*request).finishSecretsWizard)
+	s.route("POST /api/secrets/test", "full", (*request).requestSecretsTest)
+	s.route("GET /api/worker/status", "full", (*request).getWorkerStatus)
 	s.route("GET /api/settings/{section}", "full", (*request).getSettings)
 	s.route("PUT /api/settings/{section}", "full", (*request).putSettings)
 	s.route("GET /api/items", "full", (*request).listItems)
