@@ -12,7 +12,23 @@ scratch=$(mktemp -d "${TMPDIR:-/tmp}/tt-compose-e2e.XXXXXX") || exit 1
 export BUILDX_CONFIG="$scratch/buildx"
 passed=0
 failed=0
-compose=(docker compose -p "$project" --project-directory "$repo_root" -f "${TT_E2E_COMPOSE_FILE:-$repo_root/compose.yaml}")
+# Images carry the run's name, so a run never retags the operator's own images and
+# removes only what it built.
+cat >"$scratch/compose.compose-e2e.yaml" <<YAML
+services:
+  web:
+    image: $project:local
+  worker:
+    image: $project:local
+  migrate:
+    image: $project:local
+  postgres:
+    image: $project-postgres:local
+  egress-proxy:
+    image: $project-smokescreen:local
+YAML
+base_compose=${TT_E2E_COMPOSE_FILE:-$repo_root/compose.yaml}
+compose=(docker compose -p "$project" --project-directory "$repo_root" -f "$base_compose" -f "$scratch/compose.compose-e2e.yaml")
 curl_image='curlimages/curl:8.17.0@sha256:1501f7cbeae5e1669b57df757eae2ffa1530e143d957c46e2a60e37da93c7bf7'
 
 pass() { passed=$((passed + 1)); printf 'PASS %s\n' "$1"; }
@@ -27,6 +43,12 @@ cleanup() {
   "${compose[@]}" down -v --remove-orphans >/dev/null 2>&1
   rc=$?
   if [ "$rc" -eq 0 ]; then pass 'cleanup isolated compose project and volume'; else fail 'cleanup isolated compose project and volume'; fi
+  docker image rm "$project:local" "$project-postgres:local" "$project-smokescreen:local" >/dev/null 2>&1 || true
+  left=$(docker ps -a -q --filter "label=com.docker.compose.project=$project" 2>/dev/null | wc -l | tr -d ' ')
+  left_nets=$(docker network ls -q --filter "label=com.docker.compose.project=$project" 2>/dev/null | wc -l | tr -d ' ')
+  left_vols=$(docker volume ls -q --filter "label=com.docker.compose.project=$project" 2>/dev/null | wc -l | tr -d ' ')
+  left_imgs=$(docker image ls -q "$project*" 2>/dev/null | wc -l | tr -d ' ')
+  if [ "$left$left_nets$left_vols$left_imgs" = 0000 ]; then pass 'no containers, networks, volumes or images of this run remain'; else fail "leftovers: containers=$left networks=$left_nets volumes=$left_vols images=$left_imgs"; fi
   rm -rf "$scratch"
   printf '%s passed, %s failed\n' "$passed" "$failed"
   [ "$failed" -eq 0 ]
@@ -44,7 +66,7 @@ TT_CONFIG_DIR="$scratch/config"
 TT_CERTS_DIR="$scratch/certs"
 export TT_CONFIG_DIR TT_CERTS_DIR
 export TT_SECRETS_STORE="$scratch/secrets" TT_SECRETS_STAGE="$scratch/run-secrets"
-export COMPOSE_PROJECT_NAME="$project" COMPOSE_FILE="${TT_E2E_COMPOSE_FILE:-$repo_root/compose.yaml}"
+export COMPOSE_PROJECT_NAME="$project" COMPOSE_FILE="$base_compose:$scratch/compose.compose-e2e.yaml"
 export TT_CONFIG="$scratch/config/threattracker.yaml"
 bind=$("$repo_root/scripts/read-bind.sh") || { fail 'read bind settings from throwaway config'; exit 1; }
 TT_BIND_ADDR=${bind% *}
@@ -96,55 +118,10 @@ audit_total=$(docker exec --user postgres "$postgres_id" psql -X -q -w -A -t -v 
 if [ "$audit_ok" -eq 1 ]; then sleep 1; audit_total=$(docker exec --user postgres "$postgres_id" psql -X -q -w -A -t -v ON_ERROR_STOP=1 -U postgres -d threattracker -c "SELECT count(*) FROM tt.config_versions WHERE id > $last_seen_id" 2>/dev/null) || audit_total=0; fi
 if [ "$audit_ok" -eq 1 ] && [ "$audit_total" = 1 ]; then pass 'web records hand edit in config_versions'; else fail 'web records hand edit in config_versions'; fi
 
-python3 - "$web_id" "$worker_id" "$proxy_id" "$postgres_id" "$migrate_id" "$project" "$scratch/config" "$scratch/secrets" "$scratch/certs" <<'PY' >"$scratch/inspect-results"
-import json, subprocess, sys
-import os
-web, worker, proxy, postgres, migrate, project, config, secrets, certs = sys.argv[1:]
-expected = {
-  "web": (web, {"/config": (config, "rw"), "/certs": (certs, "ro"), "/run/secrets": ("volume", "rw")}, {"frontend", "backend"}, "unless-stopped"),
-  "worker": (worker, {"/config": (config, "ro"), "/run/secrets": ("volume", "rw")}, {"backend", "egress"}, "unless-stopped"),
-  "egress-proxy": (proxy, {"/config": (config, "ro")}, {"egress", "internet"}, "unless-stopped"),
-  "postgres": (postgres, {"/var/lib/postgresql/data": ("volume", "rw"), "/run/secrets": ("volume", "rw")}, {"backend"}, "unless-stopped"),
-  "migrate": (migrate, {"/run/secrets": ("volume", "rw")}, {"backend"}, "no"),
-}
-bad = 0
-for name, (cid, mounts_expected, networks_expected, restart_expected) in expected.items():
-  item = json.loads(subprocess.check_output(["docker", "inspect", cid]))[0]
-  hc = item["HostConfig"]
-  user = item["Config"].get("User", "")
-  checks = [
-    ("user non-root", bool(user and user not in {"0", "root", "0:0", "root:root"})),
-    ("read_only", hc.get("ReadonlyRootfs") is True),
-    ("cap_drop ALL", "ALL" in (hc.get("CapDrop") or [])),
-    ("cap_add empty", not (hc.get("CapAdd") or [])),
-    ("no-new-privileges", "no-new-privileges:true" in (hc.get("SecurityOpt") or [])),
-    ("pids limit", (hc.get("PidsLimit") or 0) > 0),
-    ("memory limit", (hc.get("Memory") or 0) > 0),
-    ("cpus limit", (hc.get("NanoCpus") or 0) > 0),
-  ]
-  tmpfs = hc.get("Tmpfs") or {}
-  checks.append(("/tmp tmpfs noexec", "/tmp" in tmpfs and "noexec" in tmpfs["/tmp"]))
-  mounts = item.get("Mounts", [])
-  by_dest = {m["Destination"]: m for m in mounts}
-  exact = set(by_dest) == set(mounts_expected)
-  for dest, (source, mode) in mounts_expected.items():
-    mount = by_dest.get(dest)
-    if not mount:
-      exact = False; continue
-    if source == "volume":
-      exact = exact and mount["Type"] == "volume"
-    else:
-      exact = exact and mount["Type"] == "bind" and os.path.realpath(mount["Source"]) == os.path.realpath(source)
-    exact = exact and mount["RW"] == (mode == "rw")
-  checks.append(("mounts exact", exact))
-  checks.append(("networks exact", set(item["NetworkSettings"]["Networks"]) == {project + "_" + n for n in networks_expected}))
-  checks.append(("no docker.sock", all("docker.sock" not in m.get("Source", "") + m.get("Destination", "") for m in mounts)))
-  checks.append(("restart policy", hc.get("RestartPolicy", {}).get("Name") == restart_expected))
-  for label, ok in checks:
-    print(("PASS " if ok else "FAIL ") + name + " " + label)
-    bad += not ok
-sys.exit(1 if bad else 0)
-PY
+# The per-container hardening and topology checks (mounts, networks, restart policy)
+# live in scripts/container_checks.py, shared with security-check.
+python3 "$repo_root/scripts/container_checks.py" --project "$project" --config "$scratch/config" --certs "$scratch/certs" \
+  "$web_id" "$worker_id" "$proxy_id" "$postgres_id" "$migrate_id" >"$scratch/inspect-results"
 while IFS= read -r line; do
   printf '%s\n' "$line"
   case "$line" in PASS\ *) passed=$((passed + 1)) ;; FAIL\ *) failed=$((failed + 1)) ;; esac

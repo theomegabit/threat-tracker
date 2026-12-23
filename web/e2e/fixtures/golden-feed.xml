@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The journey suite's golden corpus (design §14): five short, invented advisories written for
+  this test. Every CVE, actor and indicator in them is hand-picked, and golden-corpus.json lists
+  what the extractor must find in each item. Edit both files together.
+  The documentation address 198.51.100.7 is in item 3 on purpose: it must NOT be counted.
+-->
+<rss version="2.0">
+  <channel>
+    <title>ThreatTracker golden corpus</title>
+    <link>https://feeds.test/</link>
+    <description>Five invented advisories with known extraction results</description>
+    <item>
+      <title>APT29 exploits CVE-2024-3400 against edge firewalls</title>
+      <link>https://feeds.test/golden/1</link>
+      <guid>golden-1</guid>
+      <description>&lt;p&gt;APT29 operators were seen exploiting CVE-2024-3400 on exposed firewall gateways. After access, the implant beacons to 45.9.148.20 and fetches its second stage from hxxps://updates-cdn[.]net/stage2.bin. The sample has SHA-256 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08.&lt;/p&gt;</description>
+    </item>
+    <item>
+      <title>Lazarus Group sends fake job offers to developers</title>
+      <link>https://feeds.test/golden/2</link>
+      <guid>golden-2</guid>
+      <description>&lt;p&gt;Lazarus Group sent fake job offers to software developers. The loader contacts 91.215.85.10 and the domain payments-sync[.]org, and drops loader.exe in C:\Users\Public\Libraries\loader.exe. The sample has MD5 5d41402abc4b2a76b9719d911017c592. Operators used the mailbox recruiter@payments-sync[.]org.&lt;/p&gt;</description>
+    </item>
+    <item>
+      <title>Ransomware crew chains CVE-2024-3400 with CVE-2023-4966</title>
+      <link>https://feeds.test/golden/3</link>
+      <guid>golden-3</guid>
+      <description>&lt;p&gt;A ransomware crew chains CVE-2024-3400 with CVE-2023-4966 against unpatched appliances. Staging server 193.233.20.15 hosts the encryptor; the documentation address 198.51.100.7 only appears in an example and is not an indicator. Persistence is set under HKLM\Software\Microsoft\Windows\CurrentVersion\Run\Updater.&lt;/p&gt;</description>
+    </item>
+    <item>
+      <title>Lazarus Group and APT29 reuse infrastructure, new report says</title>
+      <link>https://feeds.test/golden/4</link>
+      <guid>golden-4</guid>
+      <description>&lt;p&gt;A new report says Lazarus Group and APT29 reused the same infrastructure at 80.66.76.140 and 185.100.87.202. Both clusters resolve their command servers through mail-gate[.]cc.&lt;/p&gt;</description>
+    </item>
+    <item>
+      <title>Guide: reviewing third-party access to cloud tenants</title>
+      <link>https://feeds.test/golden/5</link>
+      <guid>golden-5</guid>
+      <description>&lt;p&gt;Our team has published a short guide on how to review third-party access to your cloud tenants every quarter. It has no indicators and names no vulnerabilities.&lt;/p&gt;</description>
+    </item>
+  </channel>
+</rss>

@@ -98,7 +98,10 @@ func runDial(args []string, stdout, _ io.Writer) int {
 
 // runFixture: egress-fixture MARKER PORT[,PORT...] [DNS-PUBLIC-IP DNS-PRIVATE-IP].
 // With the two IPs it also answers DNS on UDP 53 for public.test, private.test
-// and rebind.test (public on the 1st, 3rd... lookup, private on the 2nd, 4th...).
+// and rebind.test (public on the 1st, 3rd... lookup, private on the 2nd, 4th...,
+// counted across all the r1..r6.rebind.test names together; each of the names
+// x1..x3.rebind.test has its own count, so the same name answers public first and
+// private on its next lookup).
 func runFixture(args []string, stderr io.Writer) int {
 	if len(args) != 2 && len(args) != 4 {
 		_, _ = fmt.Fprintln(stderr, "usage: egress-fixture MARKER PORTS [DNS-PUBLIC-IP DNS-PRIVATE-IP]")
@@ -131,6 +134,13 @@ func fixtureMux(marker string) *http.ServeMux {
 	}
 	mux.HandleFunc("/", feed)
 	mux.HandleFunc("/feed", feed)
+	// A real (tiny) RSS feed whose one item names the host that served it, so a source
+	// pointed at a private fixture shows by its ingested item whether the request got
+	// through (the security suite). The marker is a fixed command-line argument.
+	mux.HandleFunc("/rss", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/rss+xml")
+		_, _ = fmt.Fprintf(w, `<?xml version="1.0"?><rss version="2.0"><channel><title>Fixture</title><link>https://fixture.example/</link><item><title>%s item</title><link>https://fixture.example/%s</link><description>served by %s</description></item></channel></rss>`, marker, strings.ToLower(marker), marker) // nosemgrep: no-fprintf-to-responsewriter, raw-html-format -- e2e-only fixture server (build tag e2e), never in a real image
+	})
 	mux.HandleFunc("/ua", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/rss+xml")
 		_, _ = fmt.Fprintf(w, "<rss>UA=%s</rss>", r.UserAgent()) // nosemgrep: no-fprintf-to-responsewriter, raw-html-format -- e2e-only fixture server (build tag e2e), never in a real image
@@ -263,19 +273,20 @@ func serveDNS(public, private net.IP) {
 		return
 	}
 	var rebinds atomic.Int64
+	perName := map[string]int{} // only this goroutine touches it
 	buf := make([]byte, 512)
 	for {
 		n, from, err := pc.ReadFrom(buf)
 		if err != nil {
 			return
 		}
-		if reply := dnsReply(buf[:n], public, private, &rebinds); reply != nil {
+		if reply := dnsReply(buf[:n], public, private, &rebinds, perName); reply != nil {
 			_, _ = pc.WriteTo(reply, from)
 		}
 	}
 }
 
-func dnsReply(q []byte, public, private net.IP, rebinds *atomic.Int64) []byte {
+func dnsReply(q []byte, public, private net.IP, rebinds *atomic.Int64, perName map[string]int) []byte {
 	if len(q) < 12 {
 		return nil
 	}
@@ -324,6 +335,15 @@ func dnsReply(q []byte, public, private net.IP, rebinds *atomic.Int64) []byte {
 	case "rebind.test", "r1.rebind.test", "r2.rebind.test", "r3.rebind.test", "r4.rebind.test", "r5.rebind.test", "r6.rebind.test":
 		if qtype == 1 {
 			if rebinds.Add(1)%2 == 1 {
+				answer = public
+			} else {
+				answer = private
+			}
+		}
+	case "x1.rebind.test", "x2.rebind.test", "x3.rebind.test":
+		if qtype == 1 {
+			perName[name]++
+			if perName[name]%2 == 1 {
 				answer = public
 			} else {
 				answer = private

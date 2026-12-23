@@ -251,7 +251,7 @@ func runWeb(logger *slog.Logger) int {
 
 	srv := &http.Server{
 		Addr:              listenAddr(),
-		Handler:           httpx.Harden(mux),
+		Handler:           httpx.Harden(dropCSPIfBroken(mux)),
 		TLSConfig:         tlsConfig,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,

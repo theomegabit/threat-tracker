@@ -29,6 +29,9 @@ import (
 //	/lookup?q=Q[&test=1]   answers {"ok":true}; in mode "status" a 500 and in
 //	                       mode "garbage" a 200, both carrying SERVER-SAID-THIS
 //
+// With FIXTURE_GOLDEN_FEED set to a file, host feeds.test path /golden.xml serves
+// that file as an RSS feed: the journey suite's golden corpus (web/e2e/fixtures).
+//
 // Control (port 9000):
 //
 //	/ctl/ping
@@ -74,6 +77,16 @@ func (f *ifixture) content(w http.ResponseWriter, r *http.Request) {
 	host := strings.ToLower(r.Host)
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
+	}
+	if golden := os.Getenv("FIXTURE_GOLDEN_FEED"); golden != "" && host == "feeds.test" && r.URL.Path == "/golden.xml" {
+		page, err := os.ReadFile(golden) // #nosec G304 G703 -- e2e-only fixture; the path is the suite's own mount
+		if err != nil {
+			http.Error(w, "no golden feed", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/rss+xml")
+		_, _ = w.Write(page) // #nosec G705 -- e2e-only fixture serving the suite's own file // nosemgrep: no-direct-write-to-responsewriter -- e2e-only fixture answer (test build only)
+		return
 	}
 	if host != "mock.test" || r.URL.Path != "/lookup" {
 		http.NotFound(w, r)

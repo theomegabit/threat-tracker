@@ -482,6 +482,7 @@ The web-search and discussion integrations from the dashboard also fill the Web 
 ThreatTracker tests whole behaviours rather than small units:
 
 - **End-to-end tests** (Playwright against the real Docker Compose stack). They cover:
+  - the whole user journey in one browser run (`make journey-e2e`: first-run setup with the token, a virtual passkey, sign out and in, a fixture feed, the CVE, IOC and actor counts of a small golden corpus, grouping modes, layout and theme that survive a reload, the item drawer, the mock integration's Test, the config file round trip and retention)
   - first-run setup and passkeys
   - each secrets provider
   - CVE enrichment (`make enrich-e2e`: NVD, EPSS and KEV fixtures; off by default, the key only to the official host, rate limits, back-off, the daily cap, the TTL, KEV removals and hostile answers, each proven to fail on a deliberately broken build)
@@ -492,12 +493,12 @@ ThreatTracker tests whole behaviours rather than small units:
   - integration and LLM caps
   - the IOC Tracker: bulk paste, local-only indicators making zero outbound calls, lookup change detection, and that the indicator's own host is never contacted
   - retention
-- **Security tests** (`make security-check`). They cover:
-  - SSRF attempts, including DNS rebinding and redirects to private addresses
+- **Security tests** (`make security-check`, one isolated stack built from the real image). Each of the following has a negative proof, a deliberately broken variant on which the same check must fail: the proxy's IP filter (SSRF and DNS rebinding), the CSP header and the ZAP gate (including empty, foreign and no-evidence reports), web reaching the proxy, the internet, an external DNS name, the fixture DNS and the fixtures by address, a wide published port, container hardening (writable root, root, root with a group, Docker socket, privileged, and the suite's own failed count), secret scanning (a plain password, the bare source credential, a missing secret input, a scan of no files), the staging directory, the unknown-setting validation message and the Trivy gate. The host connect scan, the worker's direct-internet and direct-fixture probes, the other header values and the sealed/reference-only config forms have none. They cover:
+  - SSRF attempts through the real worker and proxy, including DNS rebinding, redirects to private addresses and a config file that lists private targets in the egress allowlist
   - a host port scan, and egress checks per container
   - container hardening checks
   - secret handling checks
-  - an OWASP ZAP baseline scan, image vulnerability scanning, and a header check
+  - an OWASP ZAP baseline scan, a Trivy scan of the image, and a header check
 - **Extraction accuracy:** a corpus of real advisories with hand-checked expected output, scored by precision and recall per IOC type.
 
 ## Roadmap
