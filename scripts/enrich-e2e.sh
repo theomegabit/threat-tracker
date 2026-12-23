@@ -502,17 +502,29 @@ leak_nopace() { local m b; last="(most in any 2.8 s window, burst) = $pace_stat"
 
 scn_priority() {
   reset_data
-  add_cves CVE-2098-0003 CVE-2098-0002 CVE-2098-0001
-  sql "INSERT INTO tt.items (source_id, canonical_url, url_hash, content_hash, title, title_norm, text_sanitized, fetched_at) VALUES
+  # One transaction: the CVEs, the items and their links appear together. If the
+  # worker saw the CVEs alone (enrichment can still be on from the scenario before,
+  # as reset_data only waits 3 s for the config reload) it would order them by id,
+  # newest id first, and look up 0001, 0002, 0003.
+  sql "BEGIN;
+    INSERT INTO tt.cves (cve_id) VALUES ('CVE-2098-0003'), ('CVE-2098-0002'), ('CVE-2098-0001') ON CONFLICT DO NOTHING;
+    INSERT INTO tt.items (source_id, canonical_url, url_hash, content_hash, title, title_norm, text_sanitized, fetched_at) VALUES
     ('fx-enrich', 'http://x.test/old', sha256(convert_to('old', 'UTF8')), sha256(convert_to('oldc', 'UTF8')), 'old', 'old', 'x', now() - interval '10 seconds'),
-    ('fx-enrich', 'http://x.test/new', sha256(convert_to('new', 'UTF8')), sha256(convert_to('newc', 'UTF8')), 'new', 'new', 'x', now())" >/dev/null
-  sql "INSERT INTO tt.item_cves (item_id, item_fetched_at, cve_id)
-    SELECT i.id, i.fetched_at, c.id FROM tt.items i JOIN tt.cves c ON (i.canonical_url = 'http://x.test/old' AND c.cve_id = 'CVE-2098-0001') OR (i.canonical_url = 'http://x.test/new' AND c.cve_id = 'CVE-2098-0002')" >/dev/null
+    ('fx-enrich', 'http://x.test/new', sha256(convert_to('new', 'UTF8')), sha256(convert_to('newc', 'UTF8')), 'new', 'new', 'x', now());
+    INSERT INTO tt.item_cves (item_id, item_fetched_at, cve_id)
+    SELECT i.id, i.fetched_at, c.id FROM tt.items i JOIN tt.cves c ON (i.canonical_url = 'http://x.test/old' AND c.cve_id = 'CVE-2098-0001') OR (i.canonical_url = 'http://x.test/new' AND c.cve_id = 'CVE-2098-0002');
+    COMMIT;" >/dev/null
   E_NVD=true E_TTL=7d
   apply_config
   poll 30 log_ge nvd.test 3 || true
 }
-chk_priority() { last=$(fx_log nvd.test | head -n 3 | cut -d' ' -f2 | tr '\n' ' '); [ "$last" = '/CVE-2098-0002 /CVE-2098-0001 /CVE-2098-0003 ' ]; }
+chk_priority() {
+  local got
+  got=$(fx_log nvd.test | head -n 3 | cut -d' ' -f2 | tr '\n' ' ')
+  # On a failure, show every request (ms, path) and what the worker could see.
+  last="$got; requests: $(fx_log nvd.test | cut -d' ' -f1,2 | tr '\n' ';'); rows: $(sql "SELECT string_agg(c.id || ':' || c.cve_id || ':' || coalesce((SELECT to_char(max(ic.item_fetched_at), 'HH24:MI:SS.MS') FROM tt.item_cves ic WHERE ic.cve_id = c.id), '-') || ':' || coalesce(to_char(c.nvd_checked_at, 'HH24:MI:SS.MS'), '-'), ' ' ORDER BY c.id) FROM tt.cves c")"
+  [ "$got" = '/CVE-2098-0002 /CVE-2098-0001 /CVE-2098-0003 ' ]
+}
 
 # ── Scenario: the daily cap (needs a freshly started worker: a day is 60 s) ─
 
