@@ -1011,7 +1011,19 @@ iso_fn_orig=$(sql "SELECT pg_get_functiondef('tt.retention_delete_items(interval
 iso_marker="<> 'read committed'"
 iso_fn_broken=${iso_fn_orig/"$iso_marker"/"<> current_setting('transaction_isolation')"}
 if [ "$iso_fn_broken" != "$iso_fn_orig" ] && [ -z "$(sql "$iso_fn_broken")" ]; then
-  leak_iso() { iso_case 'REPEATABLE READ'; has 'deleted=1' && gone r_iso && [ "$(sql "SELECT count(*) FROM tt.ioc_hits")" = 1 ]; }
+  # A serialization error ("could not serialize access") means the running engine
+  # touched the item after the snapshot: that outcome is inconclusive (neither the
+  # leak nor protection), so the case is seeded and tried again, up to 3 times.
+  # It is never counted as the leak.
+  leak_iso() {
+    local attempt
+    for attempt in 1 2 3; do
+      iso_case 'REPEATABLE READ'
+      has 'could not serialize' || break
+      [ "$attempt" = 3 ] && return 1
+    done
+    has 'deleted=1' && gone r_iso && [ "$(sql "SELECT count(*) FROM tt.ioc_hits")" = 1 ]
+  }
   expect_leak 'with the isolation check missing, REPEATABLE READ deletes an item whose ioc_hits row was committed after its snapshot' leak_iso
   sql "$iso_fn_orig" >/dev/null
 else
