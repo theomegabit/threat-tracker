@@ -61,7 +61,7 @@ func RemoveSource(raw []byte, id string) ([]byte, error) {
 // one value changes in the file when it is written as a plain scalar.
 func SetSourceEnabled(raw []byte, id string, enabled bool) ([]byte, error) {
 	var doc yaml.Node
-	if err := yaml.Unmarshal(raw, &doc); err != nil {
+	if err := unmarshalOne(raw, &doc); err != nil {
 		return nil, err
 	}
 	seq := sourcesNode(&doc)
@@ -104,7 +104,7 @@ func sourceIndex(seq *yaml.Node, id string) int {
 // empty) to fn, and re-encodes the document.
 func editSources(raw []byte, fn func(seq *yaml.Node) error) ([]byte, error) {
 	var doc yaml.Node
-	if err := yaml.Unmarshal(raw, &doc); err != nil {
+	if err := unmarshalOne(raw, &doc); err != nil {
 		return nil, err
 	}
 	if len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {

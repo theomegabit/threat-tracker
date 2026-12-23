@@ -18,7 +18,7 @@ GO_BUILD := CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(V
 .PHONY: help web build lint image sbom scan noshell config-e2e compose-e2e \
         init up unlock down logs restart backup \
         config-validate config-show security-check require-compose \
-        journey-e2e db-e2e config-versions-e2e secrets-e2e sealed-e2e keychain-e2e egress-e2e sources-e2e ui-e2e item-e2e rotate-key extract-corpus extract-e2e enrich-e2e grouping-e2e widgets-e2e integrations-e2e refdata
+        journey-e2e db-e2e config-versions-e2e secrets-e2e sealed-e2e keychain-e2e egress-e2e sources-e2e ui-e2e item-e2e rotate-key extract-corpus extract-e2e enrich-e2e grouping-e2e widgets-e2e integrations-e2e settings-e2e refdata
 
 help: ## Show this help
 	@echo "ThreatTracker targets:"
@@ -197,6 +197,9 @@ grouping-e2e: ## Prove grouping modes, watchlist hits and the retention job end 
 
 integrations-e2e: ## Prove the integration framework in a real browser: toggle, fields, save, Test via the worker, daily caps, zero calls when off, refusals, CSP
 	./scripts/integrations-e2e.sh
+
+settings-e2e: ## Prove the settings pages in a real browser: each setting saves to the file, survives a reload, takes effect, is audited; hand edits show; refusals, audit page, config-file page, CSP
+	./scripts/settings-e2e.sh
 
 widgets-e2e: ## Prove the widget catalog in a real browser: numbers equal SQL, filters, grouping override, timeline clicks, live refresh, empty states, refusals, presets, 10,000-item timings
 	./scripts/widgets-e2e.sh

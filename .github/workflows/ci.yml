@@ -633,6 +633,56 @@ jobs:
       - name: Integrations end-to-end
         run: make integrations-e2e
 
+  settings-e2e:
+    name: settings-e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          # No go.sum until the module gains dependencies (see lint job).
+          cache: false
+
+      # Record what the suite ran on.
+      - name: Record Docker and host tools
+        run: |
+          docker version --format 'docker {{.Client.Version}} / engine {{.Server.Version}}'
+          docker compose version
+          docker buildx version
+          python3 --version
+
+      # web/dist is git-ignored and embedded via go:embed.
+      - name: Build web assets
+        run: make web
+
+      # A real Chromium drives the real Compose stack (unique project and port,
+      # cleaned up on exit). It proves that every setting on the settings pages
+      # saves to the config file, survives a reload, takes effect and is audited,
+      # that a hand edit shows on the open page, that a stale save is refused and
+      # keeps the form, the refusals of the generic settings API (secrets, auth,
+      # server, sources, integrations, llm, ioc_tracker, dashboards, secret
+      # fields, signed out, no CSRF header), that the audit page shows no stored
+      # value, that the config-file download equals the file, zero CSP
+      # violations, and that four of those checks fail against a deliberately
+      # broken build. It prints which check failed, never a token or a request
+      # body.
+      - name: Settings end-to-end
+        run: make settings-e2e
+
   security-check:
     name: security-check
     runs-on: ubuntu-latest
@@ -744,6 +794,7 @@ jobs:
       - grouping-e2e
       - widgets-e2e
       - integrations-e2e
+      - settings-e2e
       - extract-corpus
       - security-check
       - journey-e2e

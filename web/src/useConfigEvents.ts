@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { QUERY_KEY } from './dashboards'
 import { QUERY_KEY as INTEGRATIONS_KEY } from './integrations/types'
+import { SETTINGS_KEY } from './settings/types'
 import type { DashboardsData } from './dashboards'
 import { queryClient, sync } from './sync'
 
@@ -22,6 +23,7 @@ export function useConfigEvents() {
       try { hash = (JSON.parse((e as MessageEvent<string>).data) as { hash?: string }).hash } catch { /* an old server: read the file */ }
       if (!hash || hash !== known()) void sync.reload()
       void queryClient.invalidateQueries({ queryKey: INTEGRATIONS_KEY })
+      void queryClient.invalidateQueries({ queryKey: SETTINGS_KEY })
     })
     source.addEventListener('change', e => {
       let notice: { kind?: string; hash?: string } = {}
@@ -29,6 +31,8 @@ export function useConfigEvents() {
       if (notice.kind === 'resync' || (notice.kind === 'config' && notice.hash !== known())) void sync.reload()
       // The integrations page shows the file too (a hand edit appears without a refresh).
       if (notice.kind === 'resync' || notice.kind === 'config') void queryClient.invalidateQueries({ queryKey: INTEGRATIONS_KEY })
+      // The settings pages show the file too: a hand edit shows on an open page.
+      if (notice.kind === 'resync' || notice.kind === 'config') void queryClient.invalidateQueries({ queryKey: SETTINGS_KEY })
       if (notice.kind === 'resync') void queryClient.invalidateQueries({ queryKey: WIDGET_KEY })
     })
     // Stored data changed (new items, enrichment): the widgets read again. The event carries no data.

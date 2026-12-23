@@ -489,7 +489,7 @@ func SetValue(raw []byte, path string, value any) ([]byte, error) {
 	}
 
 	var doc yaml.Node
-	if err := yaml.Unmarshal(raw, &doc); err != nil {
+	if err := unmarshalOne(raw, &doc); err != nil {
 		return nil, err
 	}
 	if len(doc.Content) == 0 {

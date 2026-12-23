@@ -50,7 +50,7 @@ type sourceInput struct {
 
 // toSource converts the input; ok is false (and the answer sent) when it
 // cannot be.
-func (q *request) toSource(in sourceInput) (config.Source, bool) {
+func (q *request) toSource(in sourceInput, existing *config.Source) (config.Source, bool) {
 	interval, err := config.ParseDuration(in.Interval)
 	if err != nil {
 		jsonError(q.w, 400, "interval must be like 15m, 6h or 7d")
@@ -62,6 +62,12 @@ func (q *request) toSource(in sourceInput) (config.Source, bool) {
 	}
 	if in.Auth != nil {
 		ref := config.SecretRef(in.Auth.Secret)
+		// An edit that leaves the credential empty keeps the stored one: the list
+		// never returns references, so the page cannot send it back. It stays bound
+		// to the origin it was stored for (sources/bind.go).
+		if ref == "" && existing != nil && existing.Auth != nil {
+			ref = existing.Auth.Secret
+		}
 		if !ref.Valid() || ref == "" {
 			jsonError(q.w, 400, "auth.secret must be a secret reference (op://, keychain://, sealed:v1: or file://), never the secret itself")
 			return config.Source{}, false
@@ -91,7 +97,9 @@ type sourceView struct {
 type sourceAuthView struct {
 	Header string `json:"header"`
 	Value  string `json:"value,omitempty"`
-	Secret string `json:"secret"`
+	// Secret is only whether the credential is set and its kind: never the
+	// reference (design §4.7).
+	Secret secretState `json:"secret"`
 }
 
 type sourceStateView struct {
@@ -161,11 +169,12 @@ func (q *request) listSources() {
 			v.Tags = []string{}
 		}
 		if s.Auth != nil {
-			v.Auth = &sourceAuthView{Header: s.Auth.Header, Value: s.Auth.Value, Secret: s.Auth.Secret.String()}
+			v.Auth = &sourceAuthView{Header: s.Auth.Header, Value: s.Auth.Value, Secret: describeSecret(s.Auth.Secret)}
 		}
 		out = append(out, v)
 	}
-	jsonOK(q.w, map[string]any{"sources": out})
+	// secrets_provider tells the settings page how a pasted key is stored (design §4.7).
+	jsonOK(q.w, map[string]any{"sources": out, "secrets_provider": cfg.Secrets.Provider})
 }
 
 // sourceChange applies edit to the config file and saves it, then audits it.
@@ -176,6 +185,13 @@ func (q *request) sourceChange(action, id string, edit func(raw []byte) ([]byte,
 		return
 	}
 	edited, err := edit(raw)
+	if err == nil {
+		before, _ := config.CheckRaw(raw)
+		if after, issues := config.CheckRaw(edited); before != nil && after != nil && !config.HasErrors(issues) && !sameExcept(before, after, []string{"sources"}) {
+			jsonError(q.w, 400, "this change would also change other settings through a YAML alias (&anchor/*alias) in the file; remove the alias first")
+			return
+		}
+	}
 	switch {
 	case errors.Is(err, config.ErrSourceNotFound):
 		jsonError(q.w, 404, "no such source")
@@ -233,7 +249,7 @@ func (q *request) addSource() {
 	if !q.decode(&in) {
 		return
 	}
-	s, ok := q.toSource(in)
+	s, ok := q.toSource(in, nil)
 	if !ok {
 		return
 	}
@@ -246,7 +262,15 @@ func (q *request) updateSource() {
 		return
 	}
 	id := q.r.PathValue("id")
-	s, ok := q.toSource(in)
+	var existing *config.Source
+	if _, cfg, ok := q.sourceCfg(); ok {
+		if src, found := cfg.SourceByID(id); found {
+			existing = &src
+		}
+	} else {
+		return
+	}
+	s, ok := q.toSource(in, existing)
 	if !ok {
 		return
 	}

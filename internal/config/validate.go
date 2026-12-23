@@ -76,6 +76,7 @@ func Validate(c *Config, raw []byte) []Issue {
 	var issues []Issue
 	issues = append(issues, schemaIssues(raw, c, covered)...)
 	issues = append(issues, sem...)
+	issues = append(issues, secretAliasIssues(c, raw)...)
 
 	for i := range issues {
 		// A config written before AWS Secrets Manager was removed still has this
@@ -399,6 +400,9 @@ func semanticIssues(c *Config) []Issue {
 
 	issues = append(issues, extractionIssues(&c.Extraction)...)
 	issues = append(issues, enrichmentIssues(&c.Enrichment)...)
+	if len(c.Sources) > MaxSources {
+		issues = append(issues, Issue{Path: "sources", Message: fmt.Sprintf("at most %d sources, got %d", MaxSources, len(c.Sources))})
+	}
 	issues = append(issues, sourceIssues(c.Sources)...)
 	issues = append(issues, integrationIssues(&c.Integrations)...)
 	issues = append(issues, iocProviderIssues(&c.IOCTracker.Providers)...)
@@ -579,6 +583,14 @@ var forbiddenAuthHeaders = map[string]bool{
 // SecretPlaceholder is where a source's auth.secret goes inside auth.value.
 const SecretPlaceholder = "{{secret}}"
 
+// authValueRE is the only shape auth.value may have: the placeholder, alone or
+// after one scheme word. Anything more could carry a credential in plain text
+// (a valid file must hold references only).
+var authValueRE = regexp.MustCompile(`^(?:[A-Za-z][A-Za-z0-9._-]{0,31} )?` + regexp.QuoteMeta(SecretPlaceholder) + `$`)
+
+// MaxSources bounds the sources list (each is listed, polled and shown).
+const MaxSources = 500
+
 // sourceDetailIssues checks the parts of a source a connector depends on: the
 // URL, the auth header and the json-api mapping.
 func sourceDetailIssues(prefix string, s Source) []Issue {
@@ -590,6 +602,10 @@ func sourceDetailIssues(prefix string, s Source) []Issue {
 			issues = append(issues, Issue{Path: prefix + ".url", Message: "url must be an http or https URL with a host"})
 		case u.User != nil:
 			issues = append(issues, Issue{Path: prefix + ".url", Message: "url must not contain credentials; use auth with a secret reference"})
+		default:
+			if i := credentialQueryIssue(prefix+".url", s.URL); i != nil {
+				issues = append(issues, *i)
+			}
 		}
 	}
 	if a := s.Auth; a != nil {
@@ -600,8 +616,8 @@ func sourceDetailIssues(prefix string, s Source) []Issue {
 		if a.Secret == "" {
 			issues = append(issues, Issue{Path: prefix + ".auth.secret", Message: "auth.secret must be a secret reference (op://, keychain://, sealed:v1: or file://)"})
 		}
-		if a.Value != "" && !strings.Contains(a.Value, SecretPlaceholder) {
-			issues = append(issues, Issue{Path: prefix + ".auth.value", Message: "auth.value must contain " + SecretPlaceholder + " where the secret goes; the secret itself never goes in the file"})
+		if a.Value != "" && !authValueRE.MatchString(a.Value) {
+			issues = append(issues, Issue{Path: prefix + ".auth.value", Message: "auth.value must be " + SecretPlaceholder + ", optionally after one scheme word (like Bearer " + SecretPlaceholder + "); the secret itself, or anything else, never goes in the file"})
 		}
 		if len(a.Value) > 256 {
 			issues = append(issues, Issue{Path: prefix + ".auth.value", Message: "auth.value is too long"})
