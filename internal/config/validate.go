@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -660,6 +661,12 @@ func isTokenByte(b byte) bool {
 // fields (listed in design §10).
 func integrationIssues(in *Integrations) []Issue {
 	var issues []Issue
+	issues = append(issues, scheduleIssues("integrations.x", in.X.Interval, in.X.DailyCap, in.X.Lookback)...)
+	issues = append(issues, scheduleIssues("integrations.bluesky", in.Bluesky.Interval, in.Bluesky.DailyCap, in.Bluesky.Lookback)...)
+	issues = append(issues, scheduleIssues("integrations.mastodon", in.Mastodon.Interval, in.Mastodon.DailyCap, in.Mastodon.Lookback)...)
+	issues = append(issues, scheduleIssues("integrations.reddit", in.Reddit.Interval, in.Reddit.DailyCap, in.Reddit.Lookback)...)
+	issues = append(issues, scheduleIssues("integrations.hackernews", in.HackerNews.Interval, in.HackerNews.DailyCap, in.HackerNews.Lookback)...)
+	issues = append(issues, scheduleIssues("integrations.websearch", in.WebSearch.Interval, in.WebSearch.DailyCap, in.WebSearch.Lookback)...)
 	if in.X.Enabled && in.X.BearerToken == "" {
 		issues = append(issues, Issue{Path: "integrations.x.bearer_token", Message: "x is enabled but bearer_token is not set"})
 	}
@@ -722,7 +729,7 @@ func integrationIssues(in *Integrations) []Issue {
 	if in.GitHub.Enabled && in.GitHub.Token == "" {
 		issues = append(issues, Issue{Path: "integrations.github.token", Message: "github is enabled but token is not set"})
 	}
-	return issues
+	return append(issues, extraIntegrationIssues(in)...)
 }
 
 // iocProviderIssues checks that every enabled IOC lookup provider has its
@@ -1087,6 +1094,31 @@ func watchlistIssues(w *Watchlist) []Issue {
 				issues = append(issues, Issue{Path: fmt.Sprintf("watchlist.%s[%d]", l.name, i), Message: fmt.Sprintf("an entry is at most %d characters", maxWatchTermLen)})
 			}
 		}
+	}
+	return issues
+}
+
+// Bounds of an integration's schedule: how often it may run, how many calls a
+// day it may make and how far back it looks.
+const (
+	IntegrationMinInterval = time.Minute
+	IntegrationMaxInterval = 30 * 24 * time.Hour
+	IntegrationMinLookback = time.Hour
+	IntegrationMaxLookback = 90 * 24 * time.Hour
+	IntegrationMaxDailyCap = 100000
+)
+
+// scheduleIssues checks an integration's interval, daily cap and lookback.
+func scheduleIssues(path string, interval Duration, dailyCap int, lookback Duration) []Issue {
+	var issues []Issue
+	if d := time.Duration(interval); d < IntegrationMinInterval || d > IntegrationMaxInterval {
+		issues = append(issues, Issue{Path: path + ".interval", Message: fmt.Sprintf("interval must be between 1m and 30d, got %s", interval)})
+	}
+	if dailyCap < 0 || dailyCap > IntegrationMaxDailyCap {
+		issues = append(issues, Issue{Path: path + ".daily_cap", Message: fmt.Sprintf("daily_cap must be between 0 and %d, got %d", IntegrationMaxDailyCap, dailyCap)})
+	}
+	if d := time.Duration(lookback); d < IntegrationMinLookback || d > IntegrationMaxLookback {
+		issues = append(issues, Issue{Path: path + ".lookback", Message: fmt.Sprintf("lookback must be between 1h and 90d, got %s", lookback)})
 	}
 	return issues
 }

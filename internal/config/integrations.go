@@ -13,6 +13,11 @@ type Integrations struct {
 	GeoLite2   IntegrationGeoLite2   `yaml:"geolite2" json:"geolite2"`
 	NVD        IntegrationNVD        `yaml:"nvd" json:"nvd"`
 	GitHub     IntegrationGitHub     `yaml:"github" json:"github"`
+
+	// integrationsExtra holds integrations that exist only in test builds
+	// (extra_e2e.go); it is empty in a real build, where an unknown
+	// integrations key is refused like any other unknown key.
+	integrationsExtra `yaml:",inline"` //nolint:unused // empty in a real build; the e2e build adds the mock (integrations_extra_e2e.go)
 }
 
 // IntegrationDefaults holds the interval, daily cap and lookback window shared
@@ -29,6 +34,7 @@ type IntegrationX struct {
 	BearerToken   SecretRef `yaml:"bearer_token" json:"bearer_token"`
 	Interval      Duration  `yaml:"interval" json:"interval"`
 	DailyCap      int       `yaml:"daily_cap" json:"daily_cap" jsonschema:"minimum=0"`
+	Lookback      Duration  `yaml:"lookback" json:"lookback"`
 	SocialQueries []string  `yaml:"social_queries" json:"social_queries"`
 }
 
@@ -39,6 +45,7 @@ type IntegrationBluesky struct {
 	AppPassword   SecretRef `yaml:"app_password" json:"app_password"`
 	Interval      Duration  `yaml:"interval" json:"interval"`
 	DailyCap      int       `yaml:"daily_cap" json:"daily_cap" jsonschema:"minimum=0"`
+	Lookback      Duration  `yaml:"lookback" json:"lookback"`
 	SocialQueries []string  `yaml:"social_queries" json:"social_queries"`
 }
 
@@ -49,6 +56,7 @@ type IntegrationMastodon struct {
 	AccessToken   SecretRef `yaml:"access_token" json:"access_token"`
 	Interval      Duration  `yaml:"interval" json:"interval"`
 	DailyCap      int       `yaml:"daily_cap" json:"daily_cap" jsonschema:"minimum=0"`
+	Lookback      Duration  `yaml:"lookback" json:"lookback"`
 	SocialQueries []string  `yaml:"social_queries" json:"social_queries"`
 }
 
@@ -61,6 +69,7 @@ type IntegrationReddit struct {
 	Subreddits   []string  `yaml:"subreddits" json:"subreddits"`
 	Interval     Duration  `yaml:"interval" json:"interval"`
 	DailyCap     int       `yaml:"daily_cap" json:"daily_cap" jsonschema:"minimum=0"`
+	Lookback     Duration  `yaml:"lookback" json:"lookback"`
 }
 
 // IntegrationHackerNews is the Hacker News (Algolia) discussion integration.
@@ -68,6 +77,7 @@ type IntegrationHackerNews struct {
 	Enabled  bool     `yaml:"enabled" json:"enabled"`
 	Interval Duration `yaml:"interval" json:"interval"`
 	DailyCap int      `yaml:"daily_cap" json:"daily_cap" jsonschema:"minimum=0"`
+	Lookback Duration `yaml:"lookback" json:"lookback"`
 }
 
 // IntegrationWebSearch is the web-search integration. Exactly one of the
@@ -77,6 +87,7 @@ type IntegrationWebSearch struct {
 	Provider string           `yaml:"provider" json:"provider" jsonschema:"enum=brave,enum=tavily,enum=exa,enum=serpapi"`
 	Interval Duration         `yaml:"interval" json:"interval"`
 	DailyCap int              `yaml:"daily_cap" json:"daily_cap" jsonschema:"minimum=0"`
+	Lookback Duration         `yaml:"lookback" json:"lookback"`
 	Brave    WebSearchBrave   `yaml:"brave" json:"brave"`
 	Tavily   WebSearchTavily  `yaml:"tavily" json:"tavily"`
 	Exa      WebSearchExa     `yaml:"exa" json:"exa"`

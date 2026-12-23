@@ -97,29 +97,35 @@ func Default() *Config {
 			X: IntegrationX{
 				Interval: 1 * hour,
 				DailyCap: 300,
+				Lookback: 7 * day,
 			},
 			Bluesky: IntegrationBluesky{
 				Interval: 30 * minute,
 				DailyCap: 1000,
+				Lookback: 7 * day,
 			},
 			Mastodon: IntegrationMastodon{
 				InstanceURL: "https://infosec.exchange",
 				Interval:    30 * minute,
 				DailyCap:    1000,
+				Lookback:    7 * day,
 			},
 			Reddit: IntegrationReddit{
 				UserAgent: "threattracker/1.0 (personal use)",
 				Interval:  1 * hour,
 				DailyCap:  1000,
+				Lookback:  7 * day,
 			},
 			HackerNews: IntegrationHackerNews{
 				Interval: 1 * hour,
 				DailyCap: 1000,
+				Lookback: 7 * day,
 			},
 			WebSearch: IntegrationWebSearch{
 				Provider: "brave",
 				Interval: 6 * hour,
 				DailyCap: 100,
+				Lookback: 7 * day,
 				Tavily:   WebSearchTavily{SearchDepth: "basic"},
 			},
 			GeoLite2: IntegrationGeoLite2{

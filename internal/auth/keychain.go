@@ -115,7 +115,7 @@ func (q *request) keychainReference() {
 	if !ok {
 		return
 	}
-	edited, err := config.SetValue(raw, input.Path, answer.Reference)
+	edited, err := config.SetValueCreatingAny(raw, input.Path, answer.Reference) // known secret field (keychainFor); its parent may not be in the file yet
 	if err != nil {
 		jsonError(q.w, 400, "invalid request")
 		return

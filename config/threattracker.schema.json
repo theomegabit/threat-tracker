@@ -498,6 +498,10 @@
               "type": "integer",
               "minimum": 0
             },
+            "lookback": {
+              "type": "string",
+              "pattern": "^[0-9]+(s|m|h|d|w|y)$"
+            },
             "social_queries": {
               "items": {
                 "type": "string"
@@ -528,6 +532,10 @@
               "type": "integer",
               "minimum": 0
             },
+            "lookback": {
+              "type": "string",
+              "pattern": "^[0-9]+(s|m|h|d|w|y)$"
+            },
             "social_queries": {
               "items": {
                 "type": "string"
@@ -557,6 +565,10 @@
             "daily_cap": {
               "type": "integer",
               "minimum": 0
+            },
+            "lookback": {
+              "type": "string",
+              "pattern": "^[0-9]+(s|m|h|d|w|y)$"
             },
             "social_queries": {
               "items": {
@@ -597,6 +609,10 @@
             "daily_cap": {
               "type": "integer",
               "minimum": 0
+            },
+            "lookback": {
+              "type": "string",
+              "pattern": "^[0-9]+(s|m|h|d|w|y)$"
             }
           },
           "additionalProperties": false,
@@ -614,6 +630,10 @@
             "daily_cap": {
               "type": "integer",
               "minimum": 0
+            },
+            "lookback": {
+              "type": "string",
+              "pattern": "^[0-9]+(s|m|h|d|w|y)$"
             }
           },
           "additionalProperties": false,
@@ -640,6 +660,10 @@
             "daily_cap": {
               "type": "integer",
               "minimum": 0
+            },
+            "lookback": {
+              "type": "string",
+              "pattern": "^[0-9]+(s|m|h|d|w|y)$"
             },
             "brave": {
               "properties": {

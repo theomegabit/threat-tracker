@@ -7,6 +7,7 @@ import (
 
 	"github.com/theomegabit/threat-tracker/internal/egress"
 	"github.com/theomegabit/threat-tracker/internal/extract"
+	"github.com/theomegabit/threat-tracker/internal/integrations"
 	"github.com/theomegabit/threat-tracker/internal/sources"
 )
 
@@ -17,6 +18,9 @@ func runE2ECommand(args []string, stdout, stderr io.Writer) (int, bool) {
 		return code, true
 	}
 	if code, ok := extract.RunE2E(args, stdout, stderr); ok {
+		return code, true
+	}
+	if code, ok := integrations.RunE2E(args, stdout, stderr); ok {
 		return code, true
 	}
 	return egress.RunE2E(args, stdout, stderr)
