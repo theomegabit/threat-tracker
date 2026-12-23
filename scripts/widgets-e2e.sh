@@ -381,6 +381,10 @@ fi
 sql 'ANALYZE tt.items; ANALYZE tt.item_cves; ANALYZE tt.cves; ANALYZE tt.item_actors; ANALYZE tt.item_techniques; ANALYZE tt.item_iocs; ANALYZE tt.item_sources; ANALYZE tt.item_watch' >/dev/null
 timing() { # LABEL PATH: the slowest of 5 requests, in ms; the answer must be 200 and under 300 ms
   local worst=0 ms
+  # One untimed warm-up request first: the first read of an endpoint can pay
+  # one-off costs (plan caching, cold pages) that a busy shared runner turns
+  # into a single outlier (cve-tracker: 302 ms once, every other run ~10 ms).
+  curl -sk --noproxy '*' --max-time 20 -o /dev/null -H "Cookie: __Host-tt_session=$TT_UI_SESSION" "$TT_UI_URL/api/widgets/$2" || true
   for _ in 1 2 3 4 5; do
     ms=$(curl -sk --noproxy '*' --max-time 20 -o "$scratch/api.out" -w '%{http_code} %{time_total}' -H "Cookie: __Host-tt_session=$TT_UI_SESSION" "$TT_UI_URL/api/widgets/$2" | python3 -c 'import sys; c, t = sys.stdin.read().split(); print(int(float(t) * 1000) if c == "200" else 99999)')
     [ "$ms" -gt "$worst" ] && worst=$ms
