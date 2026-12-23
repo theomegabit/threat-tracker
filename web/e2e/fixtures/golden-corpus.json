@@ -1,0 +1,17 @@
+{
+  "_comment": "Hand-checked expectations for golden-feed.xml (design §14). Per item: the CVEs and actors the extractor must link, the number of indicators per group of the item detail (design §6.2), and the collapsed IOC line. The documentation address 198.51.100.7 in item 3 is not an indicator. A group missing from iocs has zero.",
+  "items": [
+    { "title": "APT29 exploits CVE-2024-3400 against edge firewalls", "cves": ["CVE-2024-3400"], "actors": ["APT29"], "iocs": { "ips": 1, "domains": 1, "urls": 1, "hashes": 1 }, "line": "IOCs: 1 IP · 1 domain · 1 URL · 1 hash" },
+    { "title": "Lazarus Group sends fake job offers to developers", "cves": [], "actors": ["Lazarus Group"], "iocs": { "ips": 1, "domains": 1, "hashes": 1, "files": 1, "paths": 1, "emails": 1 }, "line": "IOCs: 1 IP · 1 domain · 1 hash · 1 file name · 1 file path · 1 email" },
+    { "title": "Ransomware crew chains CVE-2024-3400 with CVE-2023-4966", "cves": ["CVE-2023-4966", "CVE-2024-3400"], "actors": [], "iocs": { "ips": 1, "registry": 1 }, "line": "IOCs: 1 IP · 1 registry key" },
+    { "title": "Lazarus Group and APT29 reuse infrastructure, new report says", "cves": [], "actors": ["APT29", "Lazarus Group"], "iocs": { "ips": 2, "domains": 1 }, "line": "IOCs: 2 IPs · 1 domain" },
+    { "title": "Guide: reviewing third-party access to cloud tenants", "cves": [], "actors": [], "iocs": {}, "line": "IOCs: none" }
+  ],
+  "totals": { "items": 5, "distinctCves": 2, "cveLinks": 3, "distinctActors": 2, "actorLinks": 4, "iocLinks": 15 },
+  "groups": {
+    "_comment": "Item numbers (1-5, the order above) that share a group, per grouping mode (design §7). The first two modes are checked against the live answer; a singleton is an item that stands alone.",
+    "cve+title": [[1, 3], [2], [4], [5]],
+    "actor": [[1, 2, 4], [3], [5]],
+    "none": [[1], [2], [3], [4], [5]]
+  }
+}

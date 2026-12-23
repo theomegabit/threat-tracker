@@ -153,16 +153,9 @@ done <"$scratch/browser.log"
 if [ "$browser_status" -ne 0 ] && ! grep -q '^FAIL ' "$scratch/browser.log"; then fail 'browser proof runner'; fi
 unset TT_SETUP_TOKEN
 
-# Exact values, independently fixed here so removing a server header is caught.
-cat >"$scratch/expected-headers" <<'HEADERS'
-Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'
-Strict-Transport-Security: max-age=63072000; includeSubDomains
-X-Content-Type-Options: nosniff
-Referrer-Policy: no-referrer
-Cross-Origin-Opener-Policy: same-origin
-Cross-Origin-Resource-Policy: same-origin
-HEADERS
-printf '%s\n' 'Permissions-Policy: accelerometer=(), ambient-light-sensor=(), attribution-reporting=(), autoplay=(), battery=(), bluetooth=(), browsing-topics=(), camera=(), captured-surface-control=(), clipboard-read=(), clipboard-write=(), compute-pressure=(), cross-origin-isolated=(), deferred-fetch=(), deferred-fetch-minimal=(), display-capture=(), document-domain=(), encrypted-media=(), execution-while-not-rendered=(), execution-while-out-of-viewport=(), fullscreen=(), gamepad=(), geolocation=(), gyroscope=(), hid=(), identity-credentials-get=(), idle-detection=(), language-detector=(), local-fonts=(), local-network-access=(), magnetometer=(), microphone=(), midi=(), on-device-speech-recognition=(), otp-credentials=(), payment=(), picture-in-picture=(), private-aggregation=(), private-state-token-issuance=(), private-state-token-redemption=(), publickey-credentials-create=(self), publickey-credentials-get=(self), screen-wake-lock=(), serial=(), shared-storage=(), shared-storage-select-url=(), speaker-selection=(), storage-access=(), summarizer=(), sync-xhr=(), translator=(), usb=(), web-share=(), window-management=(), writer=(), xr-spatial-tracking=()' >>"$scratch/expected-headers"
+# Exact values, independently fixed in scripts/expected-headers.txt (shared with security-check),
+# so removing a server header is caught.
+cp "$repo_root/scripts/expected-headers.txt" "$scratch/expected-headers"
 curl --noproxy '*' -fsk --max-time 10 "$TT_AUTH_URL/" >"$scratch/served.html"
 asset=$(sed -n 's/.*src="\(\/assets\/[^"]*\)".*/\1/p' "$scratch/served.html" | head -n 1)
 if [ -n "$asset" ]; then pass 'real asset discovered from served HTML'; else fail 'real asset discovered from served HTML'; asset=/assets/missing.js; fi

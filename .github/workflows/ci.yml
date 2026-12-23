@@ -633,6 +633,103 @@ jobs:
       - name: Integrations end-to-end
         run: make integrations-e2e
 
+  security-check:
+    name: security-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          # No go.sum until the module gains dependencies (see lint job).
+          cache: false
+
+      # Record what the suite ran on.
+      - name: Record Docker and host tools
+        run: |
+          docker version --format 'docker {{.Client.Version}} / engine {{.Server.Version}}'
+          docker compose version
+          docker buildx version
+          docker info --format '{{.OSType}} {{.Architecture}} {{json .SecurityOptions}}'
+          python3 --version
+
+      # web/dist is git-ignored and embedded via go:embed (the suite runs the Go
+      # binary on the host as well as in the image).
+      - name: Build web assets
+        run: make web
+
+      # The security suite on one isolated stack built from the real Dockerfile (no
+      # test tags): exposure and a host port scan, container hardening and topology
+      # (exact mounts, networks and restart policies; this supersedes compose-e2e in
+      # CI, which also needs the real internet for one check), SSRF through
+      # the real worker and proxy (also with a hostile config), secrets at rest, the
+      # exact headers, a ZAP baseline scan and a Trivy scan; the checks listed in the
+      # script header are also proved against deliberately broken variants. Images are pulled by digest; Trivy fetches
+      # its vulnerability database from ghcr.io, as the image job does. It prints
+      # which check failed, never a secret value; every log it shows goes through a
+      # redactor and the secret scans read raw logs from a scratch file.
+      - name: Security suite
+        run: make security-check
+
+  journey-e2e:
+    name: journey-e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          # No go.sum until the module gains dependencies (see lint job).
+          cache: false
+
+      # Record what the suite ran on.
+      - name: Record Docker and host tools
+        run: |
+          docker version --format 'docker {{.Client.Version}} / engine {{.Server.Version}}'
+          docker compose version
+          docker buildx version
+          docker info --format '{{.OSType}} {{.Architecture}} {{json .SecurityOptions}}'
+          python3 --version
+
+      # web/dist is git-ignored and embedded via go:embed (the suite runs the Go
+      # binary on the host as well as in the image).
+      - name: Build web assets
+        run: make web
+
+      # A real Chromium walks the user path against the real Compose stack: first-run
+      # setup, a virtual passkey, a fixture feed (reached only through the egress
+      # proxy), the golden corpus counts, grouping, layout, the item drawer, the mock
+      # integration, the config file round trip and retention. It needs no internet.
+      # It prints which check failed, never a token or a request body.
+      - name: User journey end-to-end
+        run: make journey-e2e
+
   image:
     name: image
     needs:
@@ -648,6 +745,8 @@ jobs:
       - widgets-e2e
       - integrations-e2e
       - extract-corpus
+      - security-check
+      - journey-e2e
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
