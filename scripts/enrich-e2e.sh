@@ -518,7 +518,13 @@ scn_priority() {
   apply_config
   poll 30 log_ge nvd.test 3 || true
 }
-chk_priority() { last=$(fx_log nvd.test | head -n 3 | cut -d' ' -f2 | tr '\n' ' '); [ "$last" = '/CVE-2098-0002 /CVE-2098-0001 /CVE-2098-0003 ' ]; }
+chk_priority() {
+  local got
+  got=$(fx_log nvd.test | head -n 3 | cut -d' ' -f2 | tr '\n' ' ')
+  # On a failure, show every request (ms, path) and what the worker could see.
+  last="$got; requests: $(fx_log nvd.test | cut -d' ' -f1,2 | tr '\n' ';'); rows: $(sql "SELECT string_agg(c.id || ':' || c.cve_id || ':' || coalesce((SELECT to_char(max(ic.item_fetched_at), 'HH24:MI:SS.MS') FROM tt.item_cves ic WHERE ic.cve_id = c.id), '-') || ':' || coalesce(to_char(c.nvd_checked_at, 'HH24:MI:SS.MS'), '-'), ' ' ORDER BY c.id) FROM tt.cves c")"
+  [ "$got" = '/CVE-2098-0002 /CVE-2098-0001 /CVE-2098-0003 ' ]
+}
 
 # ── Scenario: the daily cap (needs a freshly started worker: a day is 60 s) ─
 
