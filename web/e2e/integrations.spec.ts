@@ -163,14 +163,20 @@ test('integrations', async ({ browser }) => {
   // another provider; every write still goes to the real server, so the seal
   // endpoint, the config file and the API are the real ones.
   const asProvider = async (v: string | null) => {
-    await page.unroute('**/api/integrations')
+    // ignoreErrors: a request still being rewritten when the route is removed
+    // (or the page navigates away) must not fail the test from the handler.
+    await page.unrouteAll({ behavior: 'ignoreErrors' })
     if (v !== null) {
       await page.route('**/api/integrations', async route => {
-        if (route.request().method() !== 'GET') return route.continue()
-        const response = await route.fetch()
-        const body = await response.json() as Record<string, unknown>
-        body.secrets_provider = v
-        await route.fulfill({ response, json: body })
+        try {
+          if (route.request().method() !== 'GET') return await route.continue()
+          const response = await route.fetch()
+          const body = await response.json() as Record<string, unknown>
+          body.secrets_provider = v
+          await route.fulfill({ response, json: body })
+        } catch {
+          await route.continue().catch(() => undefined) // the request went away (navigation); nothing to rewrite
+        }
       })
     }
     // A navigation can be aborted by one still in flight from the step before
