@@ -67,6 +67,11 @@ function IntegrationCard({ item, hash, secretsProvider }: { item: Integration; h
     base.current = next
   }, [item])
   const dirty = !sameDraft(draft, saved)
+  // The file version the draft is based on: it follows the latest file only
+  // while there are no unsaved edits, so saving a stale draft after a hand edit
+  // is refused (409) instead of overwriting that edit.
+  const draftHash = useRef(hash)
+  useEffect(() => { if (!dirty) draftHash.current = hash }, [hash, dirty])
   const offer = (item.providers && draft.provider && item.providers.find(p => p.id === draft.provider)?.offer) || item.offer
   const set = (patch: Partial<Draft>) => setDraft(d => ({ ...d, ...patch }))
   const setField = (name: string, value: string) => setDraft(d => ({ ...d, fields: { ...d.fields, [name]: value } }))
@@ -76,7 +81,7 @@ function IntegrationCard({ item, hash, secretsProvider }: { item: Integration; h
   async function save() {
     setBusy(true); setMessage('')
     try {
-      await api(`integrations/${item.id}`, 'PUT', bodyOf(item, draft, hash))
+      await api(`integrations/${item.id}`, 'PUT', bodyOf(item, draft, draftHash.current))
       setMessage('Saved')
       await refresh()
     } catch (e) {

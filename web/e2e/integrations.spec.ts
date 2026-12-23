@@ -88,6 +88,21 @@ test('integrations', async ({ browser }) => {
     await until('the file keeps the hand edit', () => integrations().mock.daily_cap === 7)
   })
 
+  await proof('unsaved edits are not saved over a hand edit made meanwhile: the save is refused (409) and the file keeps the hand edit', async () => {
+    const c = card(page, 'mock')
+    const before = (await call(page, 'integrations')).body.hash
+    await c.getByLabel('Daily call cap').fill('9')
+    handEdit(readFile().replace(/daily_cap: 7\b/, 'daily_cap: 8'))
+    await until('the server has the hand edit', async () => (await call(page, 'integrations')).body.hash !== before)
+    await sleep(3000) // the open page reads the new file (config notice) while keeping the unsaved 9
+    await expect(c.getByLabel('Daily call cap')).toHaveValue('9')
+    await c.getByRole('button', { name: 'Save' }).click()
+    await expect(c.getByRole('status')).not.toHaveText(/Saved/)
+    expect(integrations().mock.daily_cap).toBe(8)
+    handEdit(readFile().replace(/daily_cap: 8\b/, 'daily_cap: 7'))
+    await expect(c.getByLabel('Daily call cap')).toHaveValue('7', { timeout: 20_000 })
+  })
+
   await proof('Test is run by the worker: the mock provider is called once and the card says Passed', async () => {
     await mode('normal')
     const before = await testHits()
