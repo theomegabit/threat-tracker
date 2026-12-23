@@ -275,7 +275,7 @@ if [ "$fixture_items" = 8 ] && [ "$fixture_iocs" = 140 ]; then pass 'the fixture
 # ── Browser ───────────────────────────────────────────────────────────────
 if (cd "$repo_root/web" && npm ci) >"$scratch/playwright-install.log" 2>&1; then pass 'install pinned Playwright'; else fail 'install pinned Playwright'; exit 1; fi
 if [ "${TT_UI_BROWSER_DOCKER:-0}" = 1 ]; then
-  browser_image='mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5'
+  browser_image='mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe'
   if ! docker run -d --name "$browser_container" -p 127.0.0.1::3000 --shm-size=1g \
     -v "$repo_root/web/node_modules:/deps/node_modules:ro" "$browser_image" \
     node /deps/node_modules/playwright/cli.js run-server --host 0.0.0.0 --port 3000 >"$scratch/browser-container.log" 2>&1; then fail 'start pinned Docker Chromium'; exit 1; fi

@@ -24,7 +24,7 @@ async function call(page: Page, path: string, method = 'GET', body?: unknown, cs
 async function csrf(page: Page): Promise<string> { return (await call(page, 'session')).body.csrf }
 let attackerAddress = 200
 function attackFromOtherIP(kind: 'correct-password' | 'wrong-password' | 'resolved') {
-  const image = 'mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5'
+  const image = 'mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe'
   const credential = Buffer.from(sql("SELECT encode(credential_id,'hex') FROM tt.webauthn_credentials LIMIT 1"), 'hex').toString('base64url')
   const handle = Buffer.from(sql("SELECT id FROM tt.users WHERE username='admin'")).toString('base64url')
   // This container has its own RemoteAddr. Wait out each advertised IP lock
@@ -349,7 +349,7 @@ test('real database and browser auth contract', async ({ page, context }) => {
       await waitUnlocked(page)
     })
     await proof('junk assertions from another client IP cannot lock discoverable signin (negative f)', async () => {
-      const image = 'mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5'
+      const image = 'mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe'
       // Docker's frontend network gives this attacker its own source IP. All
       // requests use the same valid pre-session, CSRF token and real RemoteAddr.
       const attack = `const https=require('node:https');
