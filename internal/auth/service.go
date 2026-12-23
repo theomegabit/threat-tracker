@@ -68,6 +68,7 @@ type Service struct {
 	sources           *sourceAPI
 	dashboards        *dashboardAPI
 	integrations      *integrationAPI
+	settings          *settingsAPI
 	items             *itemAPI
 	mux               *http.ServeMux
 	done              chan struct{}
@@ -327,7 +328,8 @@ func (s *Service) Handler() http.Handler {
 			skipCSRF := (sources.Broken("csrf") && strings.HasPrefix(r.URL.Path, "/api/sources")) ||
 				(sources.Broken("dash-csrf") && (strings.HasPrefix(r.URL.Path, "/api/dashboards") || strings.HasPrefix(r.URL.Path, "/api/appearance"))) ||
 				(sources.Broken("item-csrf") && strings.HasPrefix(r.URL.Path, "/api/items")) ||
-				(sources.Broken("int-csrf") && strings.HasPrefix(r.URL.Path, "/api/integrations"))
+				(sources.Broken("int-csrf") && strings.HasPrefix(r.URL.Path, "/api/integrations")) ||
+				(sources.Broken("set-csrf") && strings.HasPrefix(r.URL.Path, "/api/settings"))
 			if !skipCSRF && (expected == "" || subtle.ConstantTimeCompare([]byte(r.Header.Get("X-TT-CSRF")), []byte(expected)) != 1) {
 				jsonError(w, 403, "CSRF check failed")
 				return

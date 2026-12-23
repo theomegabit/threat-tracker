@@ -775,7 +775,7 @@ chk_api_update() {
 import json, sys
 d = {s["id"]: s for s in json.load(sys.stdin)["sources"]}
 s = d["fx-api"]
-want = [s["name"] == "API renamed", s["interval"] == "2m", s["trust"] == 4, "renamed" in s["tags"], (s.get("state") or {}).get("health") == "healthy", d["fx-apijson"]["auth"]["secret"].startswith("file://")]
+want = [s["name"] == "API renamed", s["interval"] == "2m", s["trust"] == 4, "renamed" in s["tags"], (s.get("state") or {}).get("health") == "healthy", d["fx-apijson"]["auth"]["secret"] == {"set": True, "kind": "file"}]
 print(want)
 sys.exit(0 if all(want) else 1)' 2>&1)
 }

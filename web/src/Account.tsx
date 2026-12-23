@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, assertPasskey, registerPasskey } from './api'
 import type { Assertion, Session } from './api'
+import SessionPolicy from './settings/SessionPolicy'
 interface Passkey { id: string; name: string }
 export default function Account({ session, onSession }: { session: Session; onSession: (s: Session) => void }) {
   const [passkeys, setPasskeys] = useState<Passkey[]>([]), [message, setMessage] = useState(''), [busy, setBusy] = useState(false)
@@ -28,6 +29,7 @@ export default function Account({ session, onSession }: { session: Session; onSe
     <form onSubmit={e => { e.preventDefault(); const mode = field(e.currentTarget, 'mode'); void run(async () => { onSession(await api<Session>('mode', 'PUT', { mode })) }) }}>
       <label htmlFor="sign-in-mode">Sign-in mode</label><select id="sign-in-mode" name="mode" defaultValue={session.mode}><option value="password+passkey">Password + passkey</option><option value="passkey-only">Passkey only</option></select><button disabled={busy}>Change mode</button>
     </form>
+    <SessionPolicy />
     <button disabled={busy} onClick={() => { setBusy(true); api<Session>('signout', 'POST', {}).then(onSession).catch(e => { setMessage((e as Error).message); setBusy(false) }) }}>Sign out</button>
     {message && <p role="status">{message}</p>}
   </section>

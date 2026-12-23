@@ -47,6 +47,16 @@ func (s *Service) routes() {
 	s.route("GET /api/integrations", "full", (*request).listIntegrations)
 	s.route("PUT /api/integrations/{id}", "full", (*request).putIntegration)
 	s.route("POST /api/integrations/{id}/test", "full", (*request).testIntegration)
+	s.route("GET /api/settings/audit", "full", (*request).getAuditPage)
+	s.route("GET /api/settings/config", "full", (*request).getConfigFile)
+	s.route("GET /api/settings/config/download", "full", (*request).downloadConfigFile)
+	// Session policy and secrets status: their own routes (the generic section
+	// API refuses "auth" and "secrets"); see settings_secure.go.
+	s.route("GET /api/settings/session-policy", "full", (*request).getAuthPolicy)
+	s.route("PUT /api/settings/session-policy", "full", (*request).putAuthPolicy)
+	s.route("GET /api/settings/secrets-status", "full", (*request).getSecretsStatus)
+	s.route("GET /api/settings/{section}", "full", (*request).getSettings)
+	s.route("PUT /api/settings/{section}", "full", (*request).putSettings)
 	s.route("GET /api/items", "full", (*request).listItems)
 	// Item detail (design §8.4): one contiguous block.
 	s.route("GET /api/items/{id}", "full", (*request).getItem)

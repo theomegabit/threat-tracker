@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from './api'
 import type { Session } from './api'
-import Account from './Account'
 import DashboardView from './DashboardView'
 import { useDashboards, useNotice } from './dashboards'
 import type { Theme } from './dashboards'
@@ -11,15 +10,19 @@ import ItemDrawer from './item/ItemDrawer'
 import ItemList from './item/ItemList'
 import ItemPage from './item/ItemPage'
 import { goHome, parseRoute, useItemRoute } from './item/route'
+import SettingsPage from './settings/SettingsPage'
+import { goSettings, useSettingsRoute } from './settings/route'
 import { useConfigEvents } from './useConfigEvents'
 import { useTheme } from './useTheme'
 
-type View = 'dashboard' | 'items' | 'ioc' | 'integrations' | 'account'
+type View = 'dashboard' | 'items' | 'ioc' | 'integrations'
 const THEMES: [Theme, string][] = [['light', 'Light'], ['dark', 'Dark'], ['auto', 'Auto']]
 
 /** Shell is the signed-in frame (design §8.1): top bar, the two main views, theme switcher and account menu. */
 export default function Shell({ session, onSession }: { session: Session; onSession: (s: Session) => void }) {
   const route = useItemRoute()
+  const settings = useSettingsRoute()
+  const inSettings = settings.kind !== 'none'
   const [view, setView] = useState<View>(() => (parseRoute(`${location.pathname}|p`).kind === 'list' ? 'items' : 'dashboard')), [menu, setMenu] = useState(false)
   const query = useDashboards(sync)
   const [notice, dismiss] = useNotice()
@@ -27,7 +30,7 @@ export default function Shell({ session, onSession }: { session: Session; onSess
   useConfigEvents()
   useEffect(() => () => { sync.reset() }, [])
   // Choosing a view from a full item page leaves the page (the URL goes home).
-  function go(v: typeof view) { if (route.kind === 'page') goHome(); setView(v) }
+  function go(v: typeof view) { if (route.kind === 'page' || inSettings) goHome(); setView(v) }
   async function signOut() {
     setMenu(false)
     onSession(await api<Session>('signout', 'POST', {}))
@@ -36,10 +39,11 @@ export default function Shell({ session, onSession }: { session: Session; onSess
     <header className="topbar">
       <h1 className="brand">ThreatTracker</h1>
       <nav aria-label="Main views" className="views">
-        <button aria-current={view === 'dashboard' ? 'page' : undefined} className="nav" onClick={() => go('dashboard')}>Dashboard</button>
-        <button aria-current={view === 'items' ? 'page' : undefined} className="nav" onClick={() => go('items')}>Items</button>
-        <button aria-current={view === 'ioc' ? 'page' : undefined} className="nav" onClick={() => go('ioc')}>IOC Tracker</button>
-        <button aria-current={view === 'integrations' ? 'page' : undefined} className="nav" onClick={() => go('integrations')}>Integrations</button>
+        <button aria-current={!inSettings && view === 'dashboard' ? 'page' : undefined} className="nav" onClick={() => go('dashboard')}>Dashboard</button>
+        <button aria-current={!inSettings && view === 'items' ? 'page' : undefined} className="nav" onClick={() => go('items')}>Items</button>
+        <button aria-current={!inSettings && view === 'ioc' ? 'page' : undefined} className="nav" onClick={() => go('ioc')}>IOC Tracker</button>
+        <button aria-current={!inSettings && view === 'integrations' ? 'page' : undefined} className="nav" onClick={() => go('integrations')}>Integrations</button>
+        <button aria-current={inSettings ? 'page' : undefined} className="nav" onClick={() => goSettings('sources')}>Settings</button>
       </nav>
       <div className="spacer" />
       <label className="theme">Theme <select aria-label="Theme" value={query.data?.theme ?? 'auto'} disabled={!query.data} onChange={e => sync.setTheme(e.target.value as Theme)}>
@@ -48,19 +52,18 @@ export default function Shell({ session, onSession }: { session: Session; onSess
       <div className="account-menu">
         <button aria-expanded={menu} aria-haspopup="menu" onClick={() => setMenu(!menu)}>Account menu: {session.username}</button>
         {menu && <div role="menu" className="menu">
-          <button role="menuitem" onClick={() => { go('account'); setMenu(false) }}>Account settings</button>
+          <button role="menuitem" onClick={() => { goSettings('account'); setMenu(false) }}>Account settings</button>
           <button role="menuitem" onClick={() => void signOut()}>Sign out</button>
         </div>}
       </div>
     </header>
     {notice && <p role="status" className="notice">{notice} <button onClick={dismiss}>Dismiss</button></p>}
     <main className="content">
-      {route.kind === 'page' ? <ItemPage id={route.id} /> : <>
+      {inSettings ? <SettingsPage session={session} onSession={onSession} /> : route.kind === 'page' ? <ItemPage id={route.id} /> : <>
       {view === 'items' && <ItemList />}
       {view === 'dashboard' && (query.isError ? <p role="alert">The dashboards could not be loaded: {(query.error as Error).message}. <button onClick={() => void query.refetch()}>Retry</button></p> : !query.data ? <p>Loading…</p> : <DashboardView data={query.data} />)}
       {view === 'ioc' && <section><h2>IOC Tracker</h2><p>Submitting and tracking indicators arrives in a later release.</p></section>}
       {view === 'integrations' && <IntegrationsPage />}
-      {view === 'account' && <Account session={session} onSession={onSession} />}
       </>}
     </main>
     {route.kind === 'drawer' && <ItemDrawer id={route.id} />}

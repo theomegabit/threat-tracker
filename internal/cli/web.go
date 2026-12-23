@@ -150,6 +150,7 @@ func runWeb(logger *slog.Logger) int {
 	authService.EnableSources(configFile, writer)
 	authService.EnableDashboards(configFile, writer)
 	authService.EnableIntegrations(configFile, writer)
+	authService.EnableSettings(configFile, writer)
 	authService.EnableItems(configFile)
 	defer func() { stop(); <-authService.Done() }()
 	cleanupDone := make(chan struct{})
@@ -223,9 +224,10 @@ func runWeb(logger *slog.Logger) int {
 				return
 			}
 		}
-		// The item pages (/items, /items/{id}) are routes of the single-page
-		// app: the browser loads the same index page and the app reads the URL.
-		if r.URL.Path == "/items" || strings.HasPrefix(r.URL.Path, "/items/") {
+		// The item pages (/items, /items/{id}) and the settings pages
+		// (/settings, /settings/{page}) are routes of the single-page app: the
+		// browser loads the same index page and the app reads the URL.
+		if r.URL.Path == "/items" || strings.HasPrefix(r.URL.Path, "/items/") || r.URL.Path == "/settings" || strings.HasPrefix(r.URL.Path, "/settings/") {
 			page := r.Clone(r.Context())
 			page.URL.Path = "/"
 			files.ServeHTTP(w, page)

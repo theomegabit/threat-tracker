@@ -1,0 +1,39 @@
+/* Plain CSS only: the served CSP allows `style-src 'self'` and no inline styles. */
+.settings { display: grid; grid-template-columns: 12rem minmax(0, 1fr); gap: 1.5rem; max-width: 80rem; margin: 0 auto; }
+.settings-nav h2 { margin: 0 0 0.5rem; font-size: 1.1rem; }
+.settings-nav ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.15rem; }
+.settings-nav a { display: block; padding: 0.3rem 0.6rem; border-radius: 6px; color: var(--tt-fg); text-decoration: none; }
+.settings-nav a:hover { background: var(--tt-surface); }
+.settings-nav a[aria-current='page'] { background: var(--tt-surface); border: 1px solid var(--tt-line); font-weight: 600; }
+.settings-body { display: grid; gap: 1rem; align-content: start; min-width: 0; }
+.settings-block { padding: 0.75rem 1rem; background: var(--tt-surface); border: 1px solid var(--tt-line); border-radius: 8px; }
+.settings-block h2 { margin: 0 0 0.4rem; font-size: 1.2rem; }
+.settings .muted, .settings .path-note, .settings .field small { color: var(--tt-muted); font-size: 0.85rem; }
+.settings .error { color: var(--tt-danger); }
+.settings-form { display: grid; gap: 0.8rem; margin-top: 0.6rem; }
+.settings .field { display: grid; gap: 0.2rem; max-width: 34rem; }
+.settings .field input[type='text'], .settings .field input:not([type]), .settings .field input[type='number'], .settings .field input[type='datetime-local'], .settings .field select, .settings .field textarea { padding: 0.3rem 0.4rem; background: var(--tt-bg); border: 1px solid var(--tt-line); border-radius: 4px; color: var(--tt-fg); font: inherit; }
+.settings .duration { display: inline-flex; gap: 0.4rem; }
+.settings .duration input { width: 7rem; }
+.settings .actions { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
+.settings .message { color: var(--tt-fg); }
+.settings .conflict { padding: 0.5rem 0.75rem; border: 1px solid var(--tt-danger); border-radius: 6px; margin: 0.5rem 0; }
+.settings .conflict p { margin: 0 0 0.4rem; }
+.settings .file-now { color: var(--tt-danger); }
+.table-wrap { overflow-x: auto; }
+.settings-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.settings-table th, .settings-table td { padding: 0.35rem 0.5rem; border-bottom: 1px solid var(--tt-line); text-align: left; vertical-align: top; }
+.settings .badge { display: inline-block; padding: 0.05rem 0.5rem; border: 1px solid var(--tt-line); border-radius: 999px; font-size: 0.8rem; font-weight: 600; }
+.settings .badge.on { color: var(--tt-fg); }
+.settings .badge.off, .settings .badge.health-failing, .settings .badge.health-error { color: var(--tt-danger); border-color: var(--tt-danger); }
+.source-form { display: grid; gap: 0.6rem; margin: 0.6rem 0; padding: 0.6rem; border: 1px solid var(--tt-line); border-radius: 6px; }
+.source-form fieldset { display: grid; gap: 0.5rem; border: 1px solid var(--tt-line); border-radius: 6px; }
+.audit-filters { display: flex; flex-wrap: wrap; gap: 0.6rem 1rem; align-items: end; margin: 0.6rem 0; }
+.facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.3rem 1rem; margin: 0.6rem 0; }
+.facts dt { color: var(--tt-muted); }
+.facts dd { margin: 0; word-break: break-all; }
+.issues { padding-left: 1.2rem; }
+.yaml { max-height: 32rem; overflow: auto; padding: 0.6rem; background: var(--tt-bg); border: 1px solid var(--tt-line); border-radius: 6px; white-space: pre; font-size: 0.85rem; }
+a.button { display: inline-block; padding: 0.25rem 0.7rem; border: 1px solid var(--tt-line); border-radius: 6px; color: var(--tt-fg); text-decoration: none; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (max-width: 48rem) { .settings { grid-template-columns: minmax(0, 1fr); } .settings-nav ul { grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr)); } }

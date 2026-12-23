@@ -258,6 +258,24 @@ validate_cfg kc-custom-prefix 'version: 1' 'secrets:' '  keychain:' '    service
 [[ "$validate_rc" -eq 0 ]] || case_ok=false
 report 'keychain:// references must use the configured service, a plain item name, and no startup secret' "$case_ok"
 
+# A file with a second YAML document is refused by validation and by every edit:
+# only the first document is checked, and an edit re-encodes only the first, so
+# `config set` must not silently drop the rest. The single-document twin edits.
+case_ok=true
+validate_cfg multi-doc 'version: 1' 'retention:' '  items: |-' '    30d' '---' 'integrations:' '  x:' '    bearer_token: file:///run/secrets/multi_doc_probe'
+[[ "$validate_rc" -eq 1 && "$validate_out" == *'single YAML document'* ]] || case_ok=false
+cp "$TMP/multi-doc.yaml" "$TMP/multi-doc.before"
+set_rc=0
+set_out=$(timeout 120 go run ./cmd/threattracker config set --file "$TMP/multi-doc.yaml" retention.items 60d 2>&1) || set_rc=$?
+[[ "$set_rc" -ne 0 && "$set_out" == *'single YAML document'* ]] && cmp -s "$TMP/multi-doc.yaml" "$TMP/multi-doc.before" || case_ok=false
+validate_cfg trailing-doc 'version: 1' 'retention:' '  items: 30d' '---'
+[[ "$validate_rc" -eq 1 && "$validate_out" == *'single YAML document'* ]] || case_ok=false
+validate_cfg single-doc '---' 'version: 1' 'retention:' '  items: |-' '    30d'
+set_rc=0
+timeout 120 go run ./cmd/threattracker config set --file "$TMP/single-doc.yaml" retention.items 60d >/dev/null 2>&1 || set_rc=$?
+[[ "$validate_rc" -eq 0 && "$set_rc" -eq 0 ]] && grep -q '60d' "$TMP/single-doc.yaml" || case_ok=false
+report 'a second YAML document makes the file invalid and config set refuses it, leaving the file unchanged; a single document edits' "$case_ok"
+
 printf 'quit\n' >&3
 exec 3>&-
 unset COMMAND_FD

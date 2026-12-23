@@ -15,7 +15,7 @@ import (
 // documented example writes them.
 func SetDashboards(raw []byte, dashboards []Dashboard) ([]byte, error) {
 	var doc yaml.Node
-	if err := yaml.Unmarshal(raw, &doc); err != nil {
+	if err := unmarshalOne(raw, &doc); err != nil {
 		return nil, err
 	}
 	if len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {

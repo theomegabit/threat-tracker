@@ -4,6 +4,7 @@ package config
 
 import (
 	"bytes"
+	"errors"
 	"io"
 
 	"gopkg.in/yaml.v3"
@@ -231,7 +232,39 @@ func Parse(data []byte) (*Config, error) {
 		}
 		return nil, err
 	}
+	if err := noSecondDocument(dec); err != nil {
+		return nil, err
+	}
 	return cfg, nil
+}
+
+// errMultiDoc refuses a file with more than one YAML document. Only the first
+// is decoded, validated and masked, and an edit re-encodes only the first, so a
+// second one (after ---) would hold text nothing checks, or be dropped silently.
+var errMultiDoc = errors.New("the file must hold a single YAML document: remove everything from the second --- on")
+
+func noSecondDocument(dec *yaml.Decoder) error {
+	var extra yaml.Node
+	if err := dec.Decode(&extra); err != io.EOF {
+		if err != nil {
+			return err
+		}
+		return errMultiDoc
+	}
+	return nil
+}
+
+// unmarshalOne is yaml.Unmarshal into a node tree for the file editors, but it
+// refuses a second document (errMultiDoc) instead of ignoring it.
+func unmarshalOne(raw []byte, doc *yaml.Node) error {
+	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	if err := dec.Decode(doc); err != nil {
+		if err == io.EOF {
+			return nil
+		}
+		return err
+	}
+	return noSecondDocument(dec)
 }
 
 // RestartRequired returns the YAML paths of settings whose change needs a
