@@ -6,6 +6,7 @@ import DashboardView from './DashboardView'
 import { useDashboards, useNotice } from './dashboards'
 import type { Theme } from './dashboards'
 import { sync } from './sync'
+import IntegrationsPage from './integrations/IntegrationsPage'
 import ItemDrawer from './item/ItemDrawer'
 import ItemList from './item/ItemList'
 import ItemPage from './item/ItemPage'
@@ -13,7 +14,7 @@ import { goHome, parseRoute, useItemRoute } from './item/route'
 import { useConfigEvents } from './useConfigEvents'
 import { useTheme } from './useTheme'
 
-type View = 'dashboard' | 'items' | 'ioc' | 'account'
+type View = 'dashboard' | 'items' | 'ioc' | 'integrations' | 'account'
 const THEMES: [Theme, string][] = [['light', 'Light'], ['dark', 'Dark'], ['auto', 'Auto']]
 
 /** Shell is the signed-in frame (design §8.1): top bar, the two main views, theme switcher and account menu. */
@@ -38,6 +39,7 @@ export default function Shell({ session, onSession }: { session: Session; onSess
         <button aria-current={view === 'dashboard' ? 'page' : undefined} className="nav" onClick={() => go('dashboard')}>Dashboard</button>
         <button aria-current={view === 'items' ? 'page' : undefined} className="nav" onClick={() => go('items')}>Items</button>
         <button aria-current={view === 'ioc' ? 'page' : undefined} className="nav" onClick={() => go('ioc')}>IOC Tracker</button>
+        <button aria-current={view === 'integrations' ? 'page' : undefined} className="nav" onClick={() => go('integrations')}>Integrations</button>
       </nav>
       <div className="spacer" />
       <label className="theme">Theme <select aria-label="Theme" value={query.data?.theme ?? 'auto'} disabled={!query.data} onChange={e => sync.setTheme(e.target.value as Theme)}>
@@ -57,6 +59,7 @@ export default function Shell({ session, onSession }: { session: Session; onSess
       {view === 'items' && <ItemList />}
       {view === 'dashboard' && (query.isError ? <p role="alert">The dashboards could not be loaded: {(query.error as Error).message}. <button onClick={() => void query.refetch()}>Retry</button></p> : !query.data ? <p>Loading…</p> : <DashboardView data={query.data} />)}
       {view === 'ioc' && <section><h2>IOC Tracker</h2><p>Submitting and tracking indicators arrives in a later release.</p></section>}
+      {view === 'integrations' && <IntegrationsPage />}
       {view === 'account' && <Account session={session} onSession={onSession} />}
       </>}
     </main>

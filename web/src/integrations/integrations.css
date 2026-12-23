@@ -1,0 +1,32 @@
+/* Plain CSS only: the served CSP allows `style-src 'self'` and no inline styles. */
+.integrations-page { max-width: 62rem; margin: 0 auto; }
+.integration-list { display: grid; gap: 1rem; }
+.integration { padding: 0.75rem 1rem; background: var(--tt-surface); border: 1px solid var(--tt-line); border-radius: 8px; }
+.integration-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.integration-head h3 { margin: 0; font-size: 1.1rem; }
+.toggle { display: inline-flex; align-items: center; gap: 0.4rem; }
+.purpose { margin: 0.2rem 0; color: var(--tt-muted); }
+.cost-line { margin: 0.3rem 0; font-size: 0.9rem; }
+.claim { margin-right: 0.2rem; }
+.checked { color: var(--tt-muted); }
+.badge { display: inline-block; padding: 0.05rem 0.5rem; border: 1px solid var(--tt-line); border-radius: 999px; font-size: 0.8rem; font-weight: 600; }
+.badge.cost-free { color: var(--tt-fg); }
+.badge.cost-limited, .badge.cost-limited_then_paid { color: var(--tt-accent); border-color: var(--tt-accent); }
+.badge.cost-paid { color: var(--tt-danger); border-color: var(--tt-danger); }
+.integration-body { margin: 0.5rem 0; padding: 0.5rem 0; border-top: 1px solid var(--tt-line); display: grid; gap: 0.6rem; }
+.integration-body .field { display: grid; gap: 0.15rem; max-width: 32rem; }
+.integration-body input[type='text'], .integration-body input[type='number'], .integration-body select, .integration-body textarea { padding: 0.3rem 0.4rem; background: var(--tt-bg); border: 1px solid var(--tt-line); border-radius: 4px; }
+.schedule { display: flex; flex-wrap: wrap; gap: 0.6rem 1.2rem; }
+.integration .field small, .path-note, .usage, .muted, .test-result { color: var(--tt-muted); font-size: 0.85rem; }
+.integration-foot p { margin: 0.3rem 0 0; }
+.secret-state { margin: 0; }
+.secret-set { color: var(--tt-fg); font-weight: 600; }
+.secret-unset { color: var(--tt-danger); font-weight: 600; }
+.error { color: var(--tt-danger); }
+.ok { color: var(--tt-fg); }
+.integration-foot .message { color: var(--tt-fg); }
+
+.secret-field { margin: 0.25rem 0 0.5rem; }
+.secret-seal, .secret-keychain { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-top: 0.25rem; }
+.secret-command { white-space: pre-wrap; word-break: break-all; padding: 0.5rem; border: 1px solid var(--tt-line); border-radius: 4px; width: 100%; }
+.secret-help { margin: 0.25rem 0; font-size: 0.9em; }

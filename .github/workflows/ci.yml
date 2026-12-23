@@ -586,6 +586,53 @@ jobs:
       - name: Widgets end-to-end
         run: make widgets-e2e
 
+  integrations-e2e:
+    name: integrations-e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          # No go.sum until the module gains dependencies (see lint job).
+          cache: false
+
+      # Record what the suite ran on.
+      - name: Record Docker and host tools
+        run: |
+          docker version --format 'docker {{.Client.Version}} / engine {{.Server.Version}}'
+          docker compose version
+          docker buildx version
+          python3 --version
+
+      # web/dist is git-ignored and embedded via go:embed.
+      - name: Build web assets
+        run: make web
+
+      # A real Chromium drives the real Compose stack (unique project and port,
+      # cleaned up on exit) with a mock provider standing in for the internet,
+      # reached only through the egress proxy. It proves the integrations page
+      # (toggle, fields, save, hand edits), Test run by the worker, the daily
+      # cap, zero calls while an integration is off, refused requests and zero
+      # CSP violations, and that eight of those checks fail against a
+      # deliberately broken build. It prints which check failed, never a token
+      # or a request body.
+      - name: Integrations end-to-end
+        run: make integrations-e2e
+
   image:
     name: image
     needs:
@@ -599,6 +646,7 @@ jobs:
       - enrich-e2e
       - grouping-e2e
       - widgets-e2e
+      - integrations-e2e
       - extract-corpus
     runs-on: ubuntu-latest
     timeout-minutes: 30

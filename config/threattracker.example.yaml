@@ -156,6 +156,7 @@ integrations:
     bearer_token: op://ThreatTracker/X API/bearer_token
     interval: 1h
     daily_cap: 300            # paid: $0.005 per post read (see §12.2)
+    lookback: 7d
     social_queries: ["CVE-2026 exploited", "#threatintel"]
 
   bluesky:
@@ -164,6 +165,7 @@ integrations:
     app_password: ""          # optional secret reference
     interval: 30m
     daily_cap: 1000
+    lookback: 7d
     social_queries: ["#infosec"]
 
   mastodon:
@@ -172,6 +174,7 @@ integrations:
     access_token: op://ThreatTracker/Mastodon/token
     interval: 30m
     daily_cap: 1000
+    lookback: 7d
     social_queries: ["#threatintel"]
 
   reddit:
@@ -182,17 +185,20 @@ integrations:
     subreddits: [netsec, cybersecurity, blueteamsec]
     interval: 1h
     daily_cap: 1000
+    lookback: 7d
 
   hackernews:
     enabled: false
     interval: 1h
     daily_cap: 1000
+    lookback: 7d
 
   websearch:
     enabled: false
     provider: brave           # brave | tavily | exa | serpapi
     interval: 6h
     daily_cap: 100            # Brave ≈ $5 per 1,000
+    lookback: 7d
     brave:
       api_key: op://ThreatTracker/Brave Search/api_key
     tavily:

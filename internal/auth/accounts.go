@@ -44,6 +44,9 @@ func (s *Service) routes() {
 	s.route("GET /api/dashboards", "full", (*request).getDashboards)
 	s.route("PUT /api/dashboards", "full", (*request).putDashboards)
 	s.route("PUT /api/appearance", "full", (*request).putAppearance)
+	s.route("GET /api/integrations", "full", (*request).listIntegrations)
+	s.route("PUT /api/integrations/{id}", "full", (*request).putIntegration)
+	s.route("POST /api/integrations/{id}/test", "full", (*request).testIntegration)
 	s.route("GET /api/items", "full", (*request).listItems)
 	// Item detail (design §8.4): one contiguous block.
 	s.route("GET /api/items/{id}", "full", (*request).getItem)

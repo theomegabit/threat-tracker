@@ -12,6 +12,7 @@ import (
 	"github.com/theomegabit/threat-tracker/internal/egress"
 	"github.com/theomegabit/threat-tracker/internal/extract"
 	"github.com/theomegabit/threat-tracker/internal/grouping"
+	"github.com/theomegabit/threat-tracker/internal/integrations"
 	"github.com/theomegabit/threat-tracker/internal/sources"
 )
 
@@ -40,6 +41,27 @@ func runSources(ctx context.Context, logger *slog.Logger, version string, pool *
 		RateScale: sources.E2ERateScale(),
 		Tick:      tick,
 	}
+	// The integration framework: schedules the integrations that have a client,
+	// counts every call against its daily cap and runs the Test requests web
+	// queues. Disabled or incomplete integrations make no call.
+	mgr := &integrations.Manager{
+		Pool:   pool,
+		Logger: logger,
+		HTTP:   client,
+		Config: func() *config.Config {
+			cfg, _ := watcher.Current()
+			return cfg
+		},
+		Secret:        vault.secret,
+		IntervalScale: scale,
+		Tick:          tick,
+	}
+	integrationsDone := make(chan struct{})
+	go func() {
+		defer close(integrationsDone)
+		mgr.Run(ctx)
+	}()
+	defer func() { <-integrationsDone }()
 	enrichDone := make(chan struct{})
 	go func() {
 		defer close(enrichDone)

@@ -83,7 +83,7 @@ func (q *request) sealSecret() {
 		jsonError(q.w, 400, "invalid request")
 		return
 	}
-	edited, err := config.SetValue(raw, input.Path, sealed)
+	edited, err := config.SetValueCreatingAny(raw, input.Path, sealed) // the path is a known secret field (secretConfig); its parent may not be in the file yet
 	if err != nil {
 		jsonError(q.w, 400, "invalid request")
 		return
