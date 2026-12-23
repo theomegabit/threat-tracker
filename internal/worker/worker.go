@@ -127,6 +127,20 @@ func Run(ctx context.Context, logger *slog.Logger, version string) error {
 			groupingDone := make(chan struct{})
 			go func() { defer close(groupingDone); groups.Run(ctx, groupTick) }()
 			defer func() { <-groupingDone }()
+			// The heartbeat and secrets test for web (the locked banner and the
+			// secrets wizard).
+			statusDone := make(chan struct{})
+			go func() {
+				defer close(statusDone)
+				runStatus(ctx, logger, pool, &locked, func() *config.Config {
+					cfg, _ := watcher.Current()
+					return cfg
+				}, func(ref config.SecretRef) bool {
+					_, ok := vault.secret(ref)
+					return ok
+				})
+			}()
+			defer func() { <-statusDone }()
 			runSources(ctx, logger, version, pool, watcher, vault, groups)
 		})
 	}()

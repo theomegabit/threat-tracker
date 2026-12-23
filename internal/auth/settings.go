@@ -559,7 +559,7 @@ var knownActions = []string{
 	"integration.update", "integration.test", "dashboards.update", "appearance.update",
 	"secret.set.requested", "secret.set", "secret.set.failed",
 	"settings.network.update", "settings.retention.update", "settings.grouping.update", "settings.watchlist.update", "settings.appearance.update",
-	"settings.config.download",
+	"settings.config.download", "settings.secrets.update", "secrets.test", "setup.secrets.done",
 }
 
 // summaryKeys is the whole of what the audit page shows from detail_json, per
@@ -579,6 +579,9 @@ func knownSettingPaths() map[string]bool {
 		}
 	}
 	for _, f := range authPolicySection.Fields { // the session policy (its own route), not secret
+		out[f.Path] = true
+	}
+	for _, f := range secretsProviderSection.Fields { // secrets.provider names a provider, never a secret
 		out[f.Path] = true
 	}
 	return out

@@ -76,6 +76,9 @@ test('journey: setup to retention', async ({ browser }) => {
     await expect(page.getByRole('heading', { name: 'Register your first passkey' })).toBeVisible()
     await page.getByLabel('Passkey name', { exact: true }).fill('Journey passkey')
     await page.getByRole('button', { name: 'Register passkey', exact: true }).click()
+    // The first-run secrets step (design §4.7) shows once, after the first passkey.
+    await expect(page.getByRole('heading', { name: 'Where your secrets live' })).toBeVisible()
+    await page.getByRole('button', { name: 'Continue', exact: true }).click()
     await expect(nav(page)).toBeVisible()
     expect(sql('SELECT count(*) FROM tt.users')).toBe('1')
     expect(sql('SELECT count(*) FROM tt.webauthn_credentials')).toBe('1')

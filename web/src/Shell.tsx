@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from './api'
 import type { Session } from './api'
 import DashboardView from './DashboardView'
+import LockedBanner from './LockedBanner'
 import { useDashboards, useNotice } from './dashboards'
 import type { Theme } from './dashboards'
 import { sync } from './sync'
@@ -57,6 +58,7 @@ export default function Shell({ session, onSession }: { session: Session; onSess
         </div>}
       </div>
     </header>
+    <LockedBanner />
     {notice && <p role="status" className="notice">{notice} <button onClick={dismiss}>Dismiss</button></p>}
     <main className="content">
       {inSettings ? <SettingsPage session={session} onSession={onSession} /> : route.kind === 'page' ? <ItemPage id={route.id} /> : <>

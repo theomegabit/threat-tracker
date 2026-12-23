@@ -21,6 +21,7 @@ interface Cfg {
   watchlist?: { keywords?: string[]; vendors?: string[] }
   appearance?: { theme?: string }
   auth?: { session_idle_timeout?: string }
+  secrets?: { provider?: string }
   sources?: { id: string; name: string; enabled: boolean; url: string }[]
 }
 const cfg = () => parse(readFile()) as Cfg
@@ -480,6 +481,94 @@ test('settings', async ({ browser }) => {
     expect(keyed.status).toBe(422)
     expect(readFile()).not.toContain('PRIVATEKEY')
     expect((await call(page, 'sources/fx-cred', 'DELETE', undefined, await csrfToken(page))).status).toBe(200)
+  })
+
+  await proof('Secrets wizard: after first-run setup it shows the provider, tests it through the worker (counts and YAML paths only), changes it only with a fresh re-authentication, and shows once', async () => {
+    const audits = (action: string) => Number(sql(`SELECT count(*) FROM tt.audit_log WHERE action = '${action}'`))
+    sql(`INSERT INTO tt.audit_log (user_id, action, target) SELECT id, 'auth.setup', '' FROM tt.users WHERE username = 'e2e'`)
+    await page.goto('/')
+    const wiz = page.locator('[data-wizard="secrets"]')
+    await expect(wiz).toBeVisible()
+    const provider = cfg().secrets?.provider ?? 'keychain'
+    await expect(wiz.locator(`[data-secrets-provider="${provider}"]`)).toBeVisible()
+    await expect(wiz.locator('[data-worker-state="ok"]')).toBeVisible()
+    // Every reference in the file is held by the worker.
+    await wiz.getByRole('button', { name: 'Test', exact: true }).click()
+    await expect(wiz.locator('[data-secrets-test="ok"]')).toBeVisible({ timeout: 40_000 })
+    expect(audits('secrets.test')).toBeGreaterThan(0)
+    // A reference the worker does not hold: the test names its YAML path, never the reference.
+    const good = readFile()
+    const before = (await call(page, 'secrets/wizard')).body.hash
+    try {
+      handEdit(`${good.trimEnd()}\nintegrations:\n  nvd:\n    api_key: file:///run/secrets/wizard_missing_probe\n`)
+      await until('web sees the edit', async () => (await call(page, 'secrets/wizard')).body.hash !== before)
+      await page.reload()
+      await sleep(6000) // one more test gap
+      await wiz.getByRole('button', { name: 'Test', exact: true }).click()
+      await expect(wiz.locator('[data-secrets-test="failed"]')).toContainText('integrations.nvd.api_key', { timeout: 40_000 })
+      const status = JSON.stringify((await call(page, 'secrets/wizard')).body)
+      for (const leak of ['file://', 'wizard_missing_probe', 'sealed:v1:', 'keychain://', 'op://']) expect(status).not.toContain(leak)
+      expect(await wiz.innerText()).not.toContain('wizard_missing_probe')
+    } finally {
+      handEdit(good)
+      await until('the file is restored', async () => (await call(page, 'secrets/wizard')).body.hash === before)
+    }
+    // Changing the provider needs a fresh re-authentication, and a restart.
+    await page.reload()
+    const other = provider === 'file' ? 'sealed' : 'file'
+    const updates = audits('settings.secrets.update')
+    try {
+      reauth(false)
+      await wiz.getByRole('combobox').selectOption(other)
+      await wiz.getByRole('button', { name: 'Save provider' }).click()
+      await expect(wiz.getByRole('status').last()).toContainText('Re-authenticate')
+      expect(cfg().secrets?.provider).toBe(provider)
+      reauth(true)
+      await wiz.getByRole('button', { name: 'Save provider' }).click()
+      await expect(wiz.getByRole('status').last()).toContainText('after a restart')
+      await until('the file names the new provider', () => cfg().secrets?.provider === other)
+      expect(audits('settings.secrets.update')).toBe(updates + 1)
+      const raw = await call(page, 'settings/secrets-provider')
+      expect(raw.body.restart_required).toContain('secrets.provider')
+      expect((await call(page, 'settings/secrets')).status).toBe(400)
+    } finally {
+      handEdit(good)
+      await until('the provider is restored', () => cfg().secrets?.provider === provider)
+    }
+    // Continue: the step is done and does not show again.
+    await page.reload()
+    await wiz.getByRole('button', { name: 'Continue' }).click()
+    await expect(wiz).toHaveCount(0)
+    expect(audits('setup.secrets.done')).toBe(1)
+    await page.reload()
+    await expect(page.locator('header.topbar')).toBeVisible()
+    await expect(page.locator('[data-wizard="secrets"]')).toHaveCount(0)
+    // The Secrets page shows the provider, the worker state and the last test.
+    await openSettings(page, 'secrets')
+    await expect(page.locator('.secrets-provider [data-secrets-test]')).toBeVisible()
+    await expect(page.locator('.secrets-provider [data-worker-state]')).toBeVisible()
+  })
+
+  await proof('Locked banner: none while the worker is unlocked; a failing check shows it (never counts as unlocked); it appears after the worker restarts (locked, its secret files were consumed) and clears after make unlock', async () => {
+    const banner = page.locator('[data-banner="worker-locked"]')
+    await page.goto('/')
+    await expect(page.locator('header.topbar')).toBeVisible()
+    await expect(banner).toHaveCount(0)
+    // A failing check never counts as unlocked: after one "ok", status answers of 503 show the banner.
+    await page.route('**/api/worker/status', route => route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"worker status unavailable"}' }))
+    await expect(banner).toBeVisible({ timeout: 30_000 })
+    await expect(banner).toHaveAttribute('data-worker-state', 'unknown')
+    await page.unrouteAll({ behavior: 'ignoreErrors' })
+    await expect(banner).toHaveCount(0, { timeout: 30_000 })
+    const restart = spawnSync('docker', ['compose', 'restart', 'worker'], { encoding: 'utf8', env: process.env })
+    expect(restart.status, 'docker compose restart worker').toBe(0)
+    await expect(banner).toBeVisible({ timeout: 90_000 })
+    await expect(banner).toContainText('make unlock')
+    expect((await call(page, 'worker/status')).body.state).toBe('locked')
+    const unlock = spawnSync('../scripts/unlock.sh', [], { encoding: 'utf8', env: process.env })
+    expect(unlock.status, 'make unlock').toBe(0)
+    await expect(banner).toHaveCount(0, { timeout: 90_000 })
+    expect((await call(page, 'worker/status')).body.state).toBe('ok')
   })
 
   await proof('zero CSP violations across every settings page', async () => {
