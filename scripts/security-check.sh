@@ -65,7 +65,7 @@ images=("$project:local" "$project-postgres:local" "$project-smokescreen:local" 
 
 # Pinned images (digests are the multi-arch index digests). To refresh a pin:
 #   docker buildx imagetools inspect <image>:<tag>
-curl_image='curlimages/curl:8.17.0@sha256:1501f7cbeae5e1669b57df757eae2ffa1530e143d957c46e2a60e37da93c7bf7'
+curl_image='curlimages/curl:8.17.0@sha256:935d9100e9ba842cdb060de42472c7ca90cfe9a7c96e4dacb55e79e560b3ff40'
 # ZAP 2.17.1 (the "stable" tag on 2026-12-23)
 zap_image='ghcr.io/zaproxy/zaproxy:stable@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c'
 # Trivy 0.77.0

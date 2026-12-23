@@ -29,7 +29,7 @@ services:
 YAML
 base_compose=${TT_E2E_COMPOSE_FILE:-$repo_root/compose.yaml}
 compose=(docker compose -p "$project" --project-directory "$repo_root" -f "$base_compose" -f "$scratch/compose.compose-e2e.yaml")
-curl_image='curlimages/curl:8.17.0@sha256:1501f7cbeae5e1669b57df757eae2ffa1530e143d957c46e2a60e37da93c7bf7'
+curl_image='curlimages/curl:8.17.0@sha256:935d9100e9ba842cdb060de42472c7ca90cfe9a7c96e4dacb55e79e560b3ff40'
 
 pass() { passed=$((passed + 1)); printf 'PASS %s\n' "$1"; }
 fail() { failed=$((failed + 1)); printf 'FAIL %s\n' "$1"; }
