@@ -173,7 +173,15 @@ test('integrations', async ({ browser }) => {
         await route.fulfill({ response, json: body })
       })
     }
-    await openPage(page)
+    // A navigation can be aborted by one still in flight from the step before
+    // (net::ERR_ABORTED); that is the browser, not the page, so it is retried once.
+    try {
+      await openPage(page)
+    } catch (e) {
+      if (!String(e).includes('ERR_ABORTED')) throw e
+      await sleep(500)
+      await openPage(page)
+    }
     await toggle(page, 'x').check()
     return card(page, 'x').locator('[data-secret-path="integrations.x.bearer_token"]')
   }
