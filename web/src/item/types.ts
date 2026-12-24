@@ -12,7 +12,7 @@ export interface ItemIOC {
 }
 export interface IocGroup { key: string; label_one: string; label_other: string; count: number; iocs: ItemIOC[]; capped: boolean }
 export interface Related { id: number; title: string; source: string; canonical_url: string | null; published_at: string | null; fetched_at: string }
-export interface Discussion { title: string | null; author: string | null; url: string; score: number | null; posted_at: string | null }
+export interface Discussion { title: string | null; author: string | null; url: string; score: number | null; posted_at: string | null; snippet?: string; host?: string }
 export interface DiscussionPlatform { platform: string; enabled: boolean; count: number; last_checked: string | null; posts: Discussion[] }
 export interface Marks { read: boolean; hidden: boolean }
 export interface ItemDetail {

@@ -8,7 +8,7 @@ import './item.css'
 
 const when = (t: string | null) => (t ? <time dateTime={t}>{new Date(t).toLocaleString()}</time> : <span>unknown</span>)
 const num = (n: number | null, d = 1) => (n === null ? '–' : n.toFixed(d))
-const PLATFORMS: Record<string, string> = { x: 'X', bluesky: 'Bluesky', mastodon: 'Mastodon', reddit: 'Reddit', hackernews: 'Hacker News' }
+const PLATFORMS: Record<string, string> = { x: 'X', bluesky: 'Bluesky', mastodon: 'Mastodon', reddit: 'Reddit', hackernews: 'Hacker News', web: 'Web' }
 /** A feed's link is untrusted: only http(s) is ever made a link. */
 const webUrl = (u: string | null) => (u !== null && /^https?:\/\//i.test(u) ? u : null)
 
@@ -93,13 +93,14 @@ export default function ItemDetailView({ id, onOpen }: { id: number; onOpen: (id
       <h3 id="sec-talk">Where people are talking</h3>
       {item.discussions.length === 0 ? <p className="empty">No discussion integrations enabled.</p>
         : item.discussions.map(d => <div key={d.platform} className="talk" data-platform={d.platform} data-count={d.count}>
-          <h4>{PLATFORMS[d.platform] ?? d.platform} <span className="ioc-meta">{d.count} {d.count === 1 ? 'post' : 'posts'} · last checked {d.last_checked ? when(d.last_checked) : 'never'}{d.enabled ? '' : ' · switched off'}</span></h4>
+          <h4>{PLATFORMS[d.platform] ?? d.platform} <span className="ioc-meta">{d.count} {d.platform === 'web' ? (d.count === 1 ? 'result' : 'results') : (d.count === 1 ? 'post' : 'posts')} · last checked {d.last_checked ? when(d.last_checked) : 'never'}{d.enabled ? '' : ' · switched off'}</span></h4>
           {d.posts.length === 0 ? <p className="empty">Nothing found yet.</p> : <ul className="plain">{d.posts.map(p => {
             const link = webUrl(p.url)
             const text = p.title || p.url
             return <li key={p.url}>
               {link ? <a href={link} target="_blank" rel="noopener noreferrer">{text}</a> : <span>{text}</span>}
-              <span className="ioc-meta">{p.author ? ` ${p.author} ·` : ''} {p.score !== null ? `score ${p.score} · ` : ''}{p.posted_at ? when(p.posted_at) : 'time unknown'}</span>
+              <span className="ioc-meta">{p.host ? ` ${p.host} ·` : ''}{p.author ? ` ${p.author} ·` : ''} {p.score !== null ? `score ${p.score} · ` : ''}{p.posted_at ? when(p.posted_at) : 'time unknown'}</span>
+              {p.snippet && <p className="talk-snippet">{p.snippet}</p>}
             </li>
           })}</ul>}
           {d.count > d.posts.length && <p className="empty">Showing the top {d.posts.length} of {d.count}.</p>}

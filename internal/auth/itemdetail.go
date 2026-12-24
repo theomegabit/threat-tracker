@@ -123,6 +123,9 @@ type itemDiscussion struct {
 	URL      string     `json:"url"`
 	Score    *float64   `json:"score"`
 	PostedAt *time.Time `json:"posted_at"`
+	// Web search results only: the provider's snippet and the link's host.
+	Snippet *string `json:"snippet,omitempty"`
+	Host    string  `json:"host,omitempty"`
 }
 
 // itemDiscussionPlatform is one platform's section of "Where people are
@@ -656,7 +659,19 @@ func discussionPlatforms(cfg *config.Config) []struct {
 	return []struct {
 		id      string
 		enabled bool
-	}{{"x", in.X.Enabled}, {"bluesky", in.Bluesky.Enabled}, {"mastodon", in.Mastodon.Enabled}, {"reddit", in.Reddit.Enabled}, {"hackernews", in.HackerNews.Enabled}}
+	}{{"x", in.X.Enabled}, {"bluesky", in.Bluesky.Enabled}, {"mastodon", in.Mastodon.Enabled}, {"reddit", in.Reddit.Enabled}, {"hackernews", in.HackerNews.Enabled}, {webPlatform, in.WebSearch.Enabled}}
+}
+
+// Web search stores its results with platform "web"; its runtime state is kept
+// under the integration's id.
+const webPlatform, webIntegration = "web", "websearch"
+
+// stateID is the integration_state row of a platform.
+func stateID(platform string) string {
+	if platform == webPlatform {
+		return webIntegration
+	}
+	return platform
 }
 
 // discussionKeys are the group keys an item's discussions are stored under:
@@ -689,7 +704,7 @@ func (q *request) itemDiscussions(cfg *config.Config, h *itemHead, cves []itemCV
 	keys := discussionKeys(h, cves)
 	rows, err := q.s.pool.Query(q.r.Context(), `
 		WITH d AS (
-		  SELECT DISTINCT ON (platform, url) platform, url, title, author, score::float8 AS score, posted_at
+		  SELECT DISTINCT ON (platform, url) platform, url, title, author, score::float8 AS score, posted_at, snippet
 		    FROM tt.discussions
 		   WHERE group_key = ANY($1) AND url ~ '^https?://'
 		   ORDER BY platform, url, fetched_at DESC),
@@ -697,10 +712,10 @@ func (q *request) itemDiscussions(cfg *config.Config, h *itemHead, cves []itemCV
 		  SELECT d.*, row_number() OVER (PARTITION BY platform ORDER BY score DESC NULLS LAST, posted_at DESC NULLS LAST, url) AS rn,
 		         count(*) OVER (PARTITION BY platform) AS n
 		    FROM d)
-		SELECT r.platform, r.url, r.title, r.author, r.score, r.posted_at, r.n, s.last_run_at
-		  FROM r LEFT JOIN tt.integration_state s ON s.integration_id = r.platform
+		SELECT r.platform, r.url, r.title, r.author, r.score, r.posted_at, r.snippet, r.n, s.last_run_at
+		  FROM r LEFT JOIN tt.integration_state s ON s.integration_id = CASE r.platform WHEN $3 THEN $4 ELSE r.platform END
 		 WHERE r.rn <= $2
-		 ORDER BY r.platform, r.rn`, keys, maxDiscussionPosts)
+		 ORDER BY r.platform, r.rn`, keys, maxDiscussionPosts, webPlatform, webIntegration)
 	if err != nil {
 		return nil, err
 	}
@@ -710,8 +725,14 @@ func (q *request) itemDiscussions(cfg *config.Config, h *itemHead, cves []itemCV
 		var d itemDiscussion
 		var n int
 		var last *time.Time
-		if err := rows.Scan(&platform, &d.URL, &d.Title, &d.Author, &d.Score, &d.PostedAt, &n, &last); err != nil {
+		if err := rows.Scan(&platform, &d.URL, &d.Title, &d.Author, &d.Score, &d.PostedAt, &d.Snippet, &n, &last); err != nil {
 			return nil, err
+		}
+		if platform == webPlatform {
+			d.Score = nil // the provider's order, not a score to show
+			if u, err := url.Parse(d.URL); err == nil {
+				d.Host = u.Hostname()
+			}
 		}
 		sec := byID[platform]
 		if sec == nil { // an integration switched off now: its posts are not shown (design §8.4)
@@ -726,7 +747,7 @@ func (q *request) itemDiscussions(cfg *config.Config, h *itemHead, cves []itemCV
 	// An integration without posts still says when it last ran.
 	for i := range out {
 		if out[i].LastChecked == nil {
-			_ = q.s.pool.QueryRow(q.r.Context(), `SELECT last_run_at FROM tt.integration_state WHERE integration_id = $1`, out[i].Platform).Scan(&out[i].LastChecked)
+			_ = q.s.pool.QueryRow(q.r.Context(), `SELECT last_run_at FROM tt.integration_state WHERE integration_id = $1`, stateID(out[i].Platform)).Scan(&out[i].LastChecked)
 		}
 	}
 	return out, nil

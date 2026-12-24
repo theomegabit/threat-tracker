@@ -212,7 +212,9 @@ func (m *Manager) call(d Definition, cfg *config.Config) *Call {
 			// The integration may have been switched off, or its cap lowered,
 			// since the pass began: both are read from the current config.
 			cur := m.cfg()
-			if cur == nil || !m.ready(cur, d) {
+			// A provider changed meanwhile: what is left of the pass is for the
+			// old one, which is no longer the configured provider.
+			if cur == nil || !m.ready(cur, d) || Read(cur, d).Provider != Read(cfg, d).Provider {
 				return false
 			}
 			limit := math.MaxInt32
@@ -233,8 +235,8 @@ func (m *Manager) pass(ctx context.Context, d Definition, cfg *config.Config) {
 	defer cancel()
 	err := m.runners[d.ID].Run(pctx, m.call(d, cfg))
 	m.setError(ctx, d.StateID, err)
-	if _, ok := m.runners[d.ID].(discussionRunner); ok {
-		m.prune(ctx, d.ID)
+	if r, ok := m.runners[d.ID].(discussionStore); ok {
+		m.prune(ctx, r.platform())
 	}
 }
 
@@ -314,7 +316,12 @@ func describe(err error) string {
 		return err.Error()
 	}
 	var s string
+	var raw rawSearchError // only the broken build makes one
 	switch {
+	case errors.As(err, &raw):
+		s = raw.Error()
+	case errors.Is(err, ErrSearchFailed):
+		s = "request: the web search request failed"
 	case errors.Is(err, ErrNoCredential):
 		s = "auth: a credential is not set or cannot be read"
 	case errors.Is(err, ErrCredentialRefused):

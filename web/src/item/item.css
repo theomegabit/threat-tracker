@@ -30,3 +30,4 @@
 .ioc-status { color: var(--tt-muted); }
 .watch { color: var(--tt-accent); font-weight: 600; }
 .tt-copy-buffer { position: fixed; left: -9999px; top: 0; width: 1px; height: 1px; opacity: 0; }
+.talk-snippet { margin: 0.15rem 0 0.4rem; color: var(--tt-muted); font-size: 0.9rem; overflow-wrap: anywhere; }
