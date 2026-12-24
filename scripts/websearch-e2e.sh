@@ -636,10 +636,22 @@ chk_after_rate() { last="brave requests after exa was paused: $f_n; rows $f_rows
 check 'the pause of one provider does not hold up another after a switch' chk_after_rate
 
 # ── A SerpAPI request that fails on the network ───────────────────────────
+# drop_pass: SerpAPI answers by dropping the connection; wait (bounded, still
+# in drop mode) until the worker has recorded the failure, which on a slow
+# runner can come after any fixed wait.
+drop_pass() {
+  begin
+  mode drop
+  E_WEB=true PROVIDER=serpapi
+  apply_config
+  drop_recorded() { [ -n "$(state_error)" ]; }
+  poll 40 drop_recorded || true
+  f_n=$(fx_log | awk -v h="$(host_of serpapi)" '$2 == h' | wc -l | tr -d ' ')
+}
 scn_drop() {
   fresh_worker || return 1
-  scn_fail drop serpapi
-  drop_err=$(sql "SELECT coalesce(last_error, '') FROM tt.integration_state WHERE integration_id = 'websearch'")
+  drop_pass
+  drop_err=$(state_error)
   drop_keyed=$(sql "SELECT count(*) FROM tt.integration_state s WHERE row_to_json(s)::text LIKE '%SPKEY-%'")
   req POST integrations/websearch/test '{}'
   mode drop
@@ -734,7 +746,8 @@ scn_off_broken() {
 }
 # The broken worker is already running: no fresh_worker here.
 scn_drop_broken() {
-  scn_fail drop serpapi
+  drop_pass
+  mode normal
   drop_keyed=$(sql "SELECT count(*) FROM tt.integration_state s WHERE row_to_json(s)::text LIKE '%SPKEY-%'")
 }
 expect_leak int-disabled 'with the toggle ignored a switched-off web search still searches' scn_off_broken leak_disabled
