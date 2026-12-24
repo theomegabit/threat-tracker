@@ -2,4 +2,8 @@
 
 package integrations
 
-func runners() map[string]Runner { return map[string]Runner{"mock": mockRunner{}} }
+func runners() map[string]Runner {
+	m := discussionRunners()
+	m["mock"] = mockRunner{}
+	return m
+}

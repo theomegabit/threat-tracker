@@ -112,7 +112,27 @@ type itemDetailView struct {
 		Matched bool     `json:"matched"`
 		Reasons []string `json:"reasons"`
 	} `json:"watchlist"`
-	Marks itemMarks `json:"marks"`
+	Discussions []itemDiscussionPlatform `json:"discussions"`
+	Marks       itemMarks                `json:"marks"`
+}
+
+// itemDiscussion is one post found for the item (or a CVE it mentions).
+type itemDiscussion struct {
+	Title    *string    `json:"title"`
+	Author   *string    `json:"author"`
+	URL      string     `json:"url"`
+	Score    *float64   `json:"score"`
+	PostedAt *time.Time `json:"posted_at"`
+}
+
+// itemDiscussionPlatform is one platform's section of "Where people are
+// talking": the count, the best few posts and when the platform was last asked.
+type itemDiscussionPlatform struct {
+	Platform    string           `json:"platform"`
+	Enabled     bool             `json:"enabled"`
+	Count       int              `json:"count"`
+	LastChecked *time.Time       `json:"last_checked"`
+	Posts       []itemDiscussion `json:"posts"`
 }
 
 type itemMarks struct {
@@ -392,6 +412,10 @@ func (q *request) buildItem(cfg *config.Config, h *itemHead, mode string) (*item
 	}
 	v.Watchlist.Matched = len(v.Watchlist.Reasons) > 0
 
+	if v.Discussions, err = q.itemDiscussions(cfg, h, v.CVEs); err != nil {
+		return nil, err
+	}
+
 	err = pool.QueryRow(ctx, `SELECT read, hidden FROM tt.item_marks WHERE user_id = $1 AND item_id = $2`, q.user.id, h.id).Scan(&v.Marks.Read, &v.Marks.Hidden)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
@@ -616,4 +640,94 @@ func (q *request) exportRows() (*itemHead, []itemIOC, bool) {
 		return nil, nil, false
 	}
 	return h, list, true
+}
+
+// maxDiscussionPosts is how many posts one platform lists for an item; the
+// count is the whole.
+const maxDiscussionPosts = 10
+
+// discussionPlatforms are the discussion integrations, in the order of design
+// §10, with the toggle of each in the configuration.
+func discussionPlatforms(cfg *config.Config) []struct {
+	id      string
+	enabled bool
+} {
+	in := cfg.Integrations
+	return []struct {
+		id      string
+		enabled bool
+	}{{"x", in.X.Enabled}, {"bluesky", in.Bluesky.Enabled}, {"mastodon", in.Mastodon.Enabled}, {"reddit", in.Reddit.Enabled}, {"hackernews", in.HackerNews.Enabled}}
+}
+
+// discussionKeys are the group keys an item's discussions are stored under:
+// the CVE IDs it mentions and its canonical URL.
+func discussionKeys(h *itemHead, cves []itemCVE) []string {
+	keys := make([]string, 0, len(cves)+1)
+	for _, c := range cves {
+		keys = append(keys, c.ID)
+	}
+	if h.url != nil && *h.url != "" {
+		keys = append(keys, *h.url)
+	}
+	return keys
+}
+
+// itemDiscussions lists, for every enabled discussion integration and every
+// platform that has posts for the item, the count, the best posts (by score,
+// then newest) and when the integration last ran. Only http(s) links are read.
+func (q *request) itemDiscussions(cfg *config.Config, h *itemHead, cves []itemCVE) ([]itemDiscussionPlatform, error) {
+	byID := map[string]*itemDiscussionPlatform{}
+	out := []itemDiscussionPlatform{}
+	for _, p := range discussionPlatforms(cfg) {
+		if p.enabled {
+			out = append(out, itemDiscussionPlatform{Platform: p.id, Enabled: true, Posts: []itemDiscussion{}})
+		}
+	}
+	for i := range out {
+		byID[out[i].Platform] = &out[i]
+	}
+	keys := discussionKeys(h, cves)
+	rows, err := q.s.pool.Query(q.r.Context(), `
+		WITH d AS (
+		  SELECT DISTINCT ON (platform, url) platform, url, title, author, score::float8 AS score, posted_at
+		    FROM tt.discussions
+		   WHERE group_key = ANY($1) AND url ~ '^https?://'
+		   ORDER BY platform, url, fetched_at DESC),
+		r AS (
+		  SELECT d.*, row_number() OVER (PARTITION BY platform ORDER BY score DESC NULLS LAST, posted_at DESC NULLS LAST, url) AS rn,
+		         count(*) OVER (PARTITION BY platform) AS n
+		    FROM d)
+		SELECT r.platform, r.url, r.title, r.author, r.score, r.posted_at, r.n, s.last_run_at
+		  FROM r LEFT JOIN tt.integration_state s ON s.integration_id = r.platform
+		 WHERE r.rn <= $2
+		 ORDER BY r.platform, r.rn`, keys, maxDiscussionPosts)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var platform string
+		var d itemDiscussion
+		var n int
+		var last *time.Time
+		if err := rows.Scan(&platform, &d.URL, &d.Title, &d.Author, &d.Score, &d.PostedAt, &n, &last); err != nil {
+			return nil, err
+		}
+		sec := byID[platform]
+		if sec == nil { // an integration switched off now: its posts are not shown (design §8.4)
+			continue
+		}
+		sec.Count, sec.LastChecked = n, last
+		sec.Posts = append(sec.Posts, d)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// An integration without posts still says when it last ran.
+	for i := range out {
+		if out[i].LastChecked == nil {
+			_ = q.s.pool.QueryRow(q.r.Context(), `SELECT last_run_at FROM tt.integration_state WHERE integration_id = $1`, out[i].Platform).Scan(&out[i].LastChecked)
+		}
+	}
+	return out, nil
 }

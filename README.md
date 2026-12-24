@@ -344,6 +344,15 @@ Integrations add discussion links, social feeds and enrichment. **Every integrat
 
 Prices change. The UI shows each integration's cost type and links to its current pricing page. A per-integration daily cap keeps paid usage predictable.
 
+### Discussion integrations (Hacker News, Bluesky, Mastodon, Reddit, X)
+
+At each integration's interval the worker looks up the newest, highest-ranked items from the lookback window (KEV first, then highest CVSS, then newest) until the daily cap is used up. The search text is the item's CVE ID, or its canonical URL (without the scheme) plus a few words of its title. Every request is counted against the daily cap before it is sent, including a Reddit token request and a Bluesky session request; a `429` or `503` with `Retry-After` pauses that platform. What comes back is untrusted: only the fields stored are read, links must be http or https, text is stored as plain text and length-capped, and a post found again updates its row instead of adding one.
+
+- **Where the results show.** The item page lists, per enabled platform, the count, the top posts and when the platform was last asked. The **Most discussed** widget (and the top list ranked by "Most discussed") ranks items by post count. The **Social feed** widget lists the newest posts of the `social_queries` of X, Bluesky and Mastodon (stored under the group key `social:<query>`, so they never count as an item's discussion).
+- **Keys.** The X bearer token, the Mastodon access token and the Reddit client ID and secret are secret fields (paste them in the UI or reference them in the file). Bluesky search needs no sign-in; with a handle and an app password it searches as that account. A key is only ever sent to its own platform's host.
+- **Egress hosts.** The egress allowlist is off by default. If you turn it on, allow what you enabled: `hn.algolia.com` (Hacker News), `api.bsky.app` (Bluesky without a sign-in) or `bsky.social` (Bluesky signed in), your Mastodon instance's host, `www.reddit.com` and `oauth.reddit.com` (Reddit), `api.x.com` (X). They are not allowed automatically.
+- **Proof.** `make discussion-e2e` runs all five against a fixture, including caps, token reuse, credentials only to their own host, hostile answers and zero requests while an integration is off.
+
 ## AI / LLM providers
 
 LLM features are optional and **every provider is disabled by default**. Nothing is sent anywhere until you do all three of these:

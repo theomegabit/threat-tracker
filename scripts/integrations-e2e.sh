@@ -458,9 +458,9 @@ chk_conflict() {
 check 'a save made against a stale file hash is refused (409) and writes nothing' chk_conflict
 chk_test_refusals() {
   req POST integrations/mock/test '{}'; a=$code
-  req POST integrations/x/test '{}'; b=$code; msg=$(resp_get error)
+  req POST integrations/websearch/test '{}'; b=$code; msg=$(resp_get error)
   req POST integrations/nope/test '{}'; c=$code
-  last="Test of the disabled mock: $a; of x (no client yet): $b ($msg); unknown: $c; fixture requests: $(fx_count); queued rows: $(sql 'SELECT count(*) FROM tt.integration_test_requests')"
+  last="Test of the disabled mock: $a; of websearch (no client yet): $b ($msg); unknown: $c; fixture requests: $(fx_count); queued rows: $(sql 'SELECT count(*) FROM tt.integration_test_requests')"
   [ "$a" = 409 ] && [ "$b" = 409 ] && [ "$c" = 404 ] && [ "$(fx_count)" = 0 ] && [ "$(sql 'SELECT count(*) FROM tt.integration_test_requests')" = 0 ]
 }
 check 'Test of a disabled integration, of one without a client in this build, and of an unknown id are refused and queue nothing' chk_test_refusals

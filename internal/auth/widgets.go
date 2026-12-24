@@ -56,7 +56,7 @@ const (
 
 // widgetKinds are the endpoints. "items" is not a widget: it is the list
 // behind Count's expansion and the timeline's bars.
-var widgetKinds = []string{"emerging", "top-list", "count", "timeline", "severity", "kev", "watchlist", "cve-tracker", "actors", "techniques", "ioc-summary", "source-health", "items"}
+var widgetKinds = []string{"emerging", "top-list", "count", "timeline", "severity", "kev", "watchlist", "cve-tracker", "actors", "techniques", "ioc-summary", "source-health", "social", "most-discussed", "items"}
 
 var severityBands = []string{"critical", "high", "medium", "low", "none"}
 
@@ -164,14 +164,10 @@ func parseWidgetFilters(kind string, v url.Values) (f widgetFilters, msg string)
 		f.rankBy = "newest"
 	}
 	switch f.rankBy {
-	case "newest", "cvss", "epss", "source_count", "ioc_count":
-	case "discussed":
-		if kind == "top-list" {
-			return f, "most discussed needs the discussions integration, which is not available yet"
-		}
+	case "newest", "cvss", "epss", "source_count", "ioc_count", "discussed":
 	default:
 		if kind == "top-list" {
-			return f, "rank_by must be newest, cvss, epss, source_count or ioc_count"
+			return f, "rank_by must be newest, cvss, epss, source_count, ioc_count or discussed"
 		}
 	}
 	f.bucket = v.Get("bucket")
@@ -326,7 +322,7 @@ func (q *request) widget(kind string) {
 	// Only two widgets need the config file (the grouping defaults, the list of
 	// sources); the others do not read or check it on every request.
 	var cfg *config.Config
-	if kind == "emerging" || kind == "source-health" {
+	if kind == "emerging" || kind == "source-health" || kind == "social" {
 		if cfg = q.itemsCfg(); cfg == nil {
 			return
 		}
@@ -374,6 +370,10 @@ func (q *request) widget(kind string) {
 		out, err = q.widgetIOCSummary(ctx, f, now)
 	case "source-health":
 		out, err = q.widgetSourceHealth(ctx, f, cfg, now)
+	case "social":
+		out, err = q.widgetSocial(ctx, f, cfg, now)
+	case "most-discussed":
+		out, err = q.widgetMostDiscussed(ctx, f, now)
 	case "items":
 		out, err = q.widgetItems(ctx, f, now)
 	}

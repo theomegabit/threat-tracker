@@ -43,6 +43,13 @@ type Call struct {
 	// cap is used up and when the count cannot be saved: a request that is not
 	// counted is never sent.
 	Reserve func(ctx context.Context) bool
+	// Lookback is the integration's lookback window (how far back its
+	// candidates and its social feed reach).
+	Lookback time.Duration
+	// Store saves the posts found for a group key (a CVE ID or canonical URL;
+	// "social:<query>" for a social query). The Manager cleans them again and
+	// keeps one row per platform and URL.
+	Store func(ctx context.Context, groupKey string, posts []Post) error
 	// Candidates returns up to limit items from the lookback window, KEV
 	// first, then highest CVSS, then newest.
 	Candidates func(ctx context.Context, limit int) ([]Candidate, error)
@@ -199,7 +206,8 @@ func lookbackOf(cfg *config.Config, d Definition) time.Duration {
 func (m *Manager) call(d Definition, cfg *config.Config) *Call {
 	lookback := lookbackOf(cfg, d)
 	return &Call{
-		Cfg: cfg, HTTP: m.HTTP, Secret: m.Secret,
+		Cfg: cfg, HTTP: m.HTTP, Secret: m.Secret, Lookback: lookback,
+		Store: m.store,
 		Reserve: func(ctx context.Context) bool {
 			// The integration may have been switched off, or its cap lowered,
 			// since the pass began: both are read from the current config.
@@ -225,6 +233,9 @@ func (m *Manager) pass(ctx context.Context, d Definition, cfg *config.Config) {
 	defer cancel()
 	err := m.runners[d.ID].Run(pctx, m.call(d, cfg))
 	m.setError(ctx, d.StateID, err)
+	if _, ok := m.runners[d.ID].(discussionRunner); ok {
+		m.prune(ctx, d.ID)
+	}
 }
 
 // ── Daily cap and status (tt.integration_state) ───────────────────────────
@@ -289,7 +300,23 @@ func describe(err error) string {
 	if sources.Broken("int-errtext") { // fault for the end-to-end suite: the server's words are kept
 		return err.Error()
 	}
-	s := sources.Describe(err)
+	var s string
+	switch {
+	case errors.Is(err, ErrNoCredential):
+		s = "auth: a credential is not set or cannot be read"
+	case errors.Is(err, ErrCredentialRefused):
+		s = "auth: the service refused the credentials"
+	case errors.Is(err, ErrNoAllowance):
+		s = "cap: no allowance left for a token request"
+	case errors.Is(err, errRateLimited):
+		s = "rate_limited: the service asked for a pause"
+	case errors.Is(err, errParse):
+		s = "parse: the answer could not be read"
+	case errors.Is(err, errStoreFailed):
+		s = "store: discussions could not be stored"
+	default:
+		s = sources.Describe(err)
+	}
 	if len(s) > 120 {
 		s = s[:120]
 	}

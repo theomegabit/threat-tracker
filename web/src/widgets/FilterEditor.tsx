@@ -4,8 +4,8 @@ import type { WidgetType } from './catalog'
 
 const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
 const split = (s: string) => s.split(/[,\n]/).map(x => x.trim()).filter(Boolean)
-const GROUPED: WidgetType[] = ['emerging'], RANKED: WidgetType[] = ['top-list'], LISTED: WidgetType[] = ['emerging', 'top-list', 'kev', 'watchlist', 'techniques', 'actors', 'ioc-summary']
-const ITEM_FILTERED = (t: WidgetType) => t !== 'cve-tracker' && t !== 'source-health'
+const GROUPED: WidgetType[] = ['emerging'], RANKED: WidgetType[] = ['top-list'], LISTED: WidgetType[] = ['emerging', 'top-list', 'kev', 'watchlist', 'techniques', 'actors', 'ioc-summary', 'social', 'most-discussed']
+const ITEM_FILTERED = (t: WidgetType) => t !== 'cve-tracker' && t !== 'source-health' && t !== 'social'
 
 /**
  * FilterEditor edits the shared filters of one widget (design §8.2): time

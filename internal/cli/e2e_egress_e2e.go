@@ -23,5 +23,8 @@ func runE2ECommand(args []string, stdout, stderr io.Writer) (int, bool) {
 	if code, ok := integrations.RunE2E(args, stdout, stderr); ok {
 		return code, true
 	}
+	if code, ok := integrations.RunDiscussionE2E(args, stdout, stderr); ok {
+		return code, true
+	}
 	return egress.RunE2E(args, stdout, stderr)
 }
