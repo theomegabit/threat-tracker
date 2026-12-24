@@ -28,7 +28,12 @@ export function useItemRoute(): ItemRoute {
 }
 function changed() { window.dispatchEvent(new Event(EVENT)) }
 /** openItem shows the item in a drawer over whatever is on screen. Back closes it. */
-export function openItem(id: number) { history.pushState({ ttDrawer: true }, '', `/items/${id}`); changed() }
+export function openItem(id: number) {
+  // ttFrom is the page under the drawer, kept when one item opens another.
+  const state = history.state as { ttDrawer?: boolean; ttFrom?: string } | null
+  history.pushState({ ttDrawer: true, ttFrom: state?.ttDrawer ? state.ttFrom : location.pathname }, '', `/items/${id}`)
+  changed()
+}
 /** openItemPage shows the item as a full page. */
 export function openItemPage(id: number) { history.pushState({}, '', `/items/${id}`); changed() }
 /** expandDrawer turns the open drawer into the full page of the same item, in place. */

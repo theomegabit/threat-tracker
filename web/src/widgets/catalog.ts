@@ -1,7 +1,6 @@
 // The widget catalog (design §8.2): the `type` values of the config schema, a
 // label, a one-line description and the size a new widget gets on a 12-column
-// grid. EMPTY says which types have no data yet: they show a message and make
-// no request.
+// grid.
 export const WIDGET_TYPES = ['emerging', 'top-list', 'count', 'timeline', 'severity', 'kev', 'watchlist', 'cve-tracker', 'actors', 'techniques', 'ioc-summary', 'social', 'most-discussed', 'source-health', 'ioc-hits'] as const
 export type WidgetType = (typeof WIDGET_TYPES)[number]
 
@@ -25,7 +24,3 @@ export const CATALOG: Record<WidgetType, WidgetInfo> = {
   'ioc-hits': { label: 'Tracked IOC hits', shows: 'Tracked IOCs that appeared in new feed items, or whose lookup results changed', w: 4, h: 5 },
 }
 
-/** Widgets whose data arrives with a later card: a clear message, no data request, no made-up numbers. */
-export const EMPTY: Partial<Record<WidgetType, string>> = {
-  'ioc-hits': 'Needs the IOC Tracker. Track indicators there and the ones that appear in new feed items will show here.',
-}

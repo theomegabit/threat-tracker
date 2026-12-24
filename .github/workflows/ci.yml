@@ -729,6 +729,54 @@ jobs:
       - name: IOC Tracker end-to-end
         run: make ioc-e2e
 
+  ioc-view-e2e:
+    name: ioc-view-e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          # No go.sum until the module gains dependencies (see lint job).
+          cache: false
+
+      # Record what the suite ran on.
+      - name: Record Docker and host tools
+        run: |
+          docker version --format 'docker {{.Client.Version}} / engine {{.Server.Version}}'
+          docker compose version
+          docker buildx version
+          python3 --version
+
+      # web/dist is git-ignored and embedded via go:embed.
+      - name: Build web assets
+        run: make web
+
+      - name: Install the browser's system libraries
+        working-directory: web
+        run: npx playwright install-deps chromium
+
+      # A real Chromium drives the real Compose stack (unique project and port,
+      # cleaned up on exit) with the mock lookup provider and fixture feed. It
+      # proves the IOC Tracker view: submit, list, detail panels, the changed
+      # badge and history, the ioc-hits widget, Track from item detail, import
+      # and export, no indicator rendered as a link, and zero CSP violations.
+      - name: IOC Tracker view end-to-end
+        run: make ioc-view-e2e
+
   settings-e2e:
     name: settings-e2e
     runs-on: ubuntu-latest
@@ -892,6 +940,7 @@ jobs:
       - integrations-e2e
       - discussion-e2e
       - ioc-e2e
+      - ioc-view-e2e
       - settings-e2e
       - extract-corpus
       - security-check

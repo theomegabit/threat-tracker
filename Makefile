@@ -18,7 +18,7 @@ GO_BUILD := CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(V
 .PHONY: help web build lint image sbom scan noshell config-e2e compose-e2e \
         init up unlock down logs restart backup \
         config-validate config-show security-check require-compose \
-        journey-e2e db-e2e config-versions-e2e secrets-e2e sealed-e2e keychain-e2e egress-e2e sources-e2e ui-e2e item-e2e rotate-key extract-corpus extract-e2e enrich-e2e grouping-e2e widgets-e2e integrations-e2e discussion-e2e ioc-e2e settings-e2e refdata
+        journey-e2e db-e2e config-versions-e2e secrets-e2e sealed-e2e keychain-e2e egress-e2e sources-e2e ui-e2e item-e2e rotate-key extract-corpus extract-e2e enrich-e2e grouping-e2e widgets-e2e integrations-e2e discussion-e2e ioc-e2e ioc-view-e2e settings-e2e refdata
 
 help: ## Show this help
 	@echo "ThreatTracker targets:"
@@ -203,6 +203,9 @@ discussion-e2e: ## Prove the discussion integrations end to end: five platforms 
 
 ioc-e2e: ## Prove the IOC Tracker backend on the real stack: preview, submit, import and export, feed-mention hits, share-off zero calls, re-check changes, caps, roles, audit
 	./scripts/ioc-e2e.sh
+
+ioc-view-e2e: ## Prove the IOC Tracker view in a real browser: submit, list, detail panels, hits widget, Track from item detail, import and export, no indicator links, CSP
+	./scripts/ioc-view-e2e.sh
 
 settings-e2e: ## Prove the settings pages in a real browser: each setting saves to the file, survives a reload, takes effect, is audited; hand edits show; refusals, audit page, config-file page, CSP
 	./scripts/settings-e2e.sh

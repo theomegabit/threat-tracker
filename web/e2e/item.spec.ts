@@ -125,15 +125,17 @@ test('item detail: API, drawer, page, IOCs, exports, marks, refusals, CSP', asyn
     await checkCountsMatchLists(page)
     await expect(page.locator('.ioc-group .empty')).toContainText('Showing the first 100 of 120')
   })
-  await proof('IOC values are defanged text, never links (a DOM check over the whole item), and each has Track disabled with "IOC Tracker coming soon"', async () => {
+  await proof('IOC values are defanged text, never links (a DOM check over the whole item), and each has Track, disabled with the reason for a type the tracker does not take', async () => {
     await checkNoIocLinks(page)
     const domain = page.locator('li.ioc[data-type="domain"] .ioc-value').first()
     expect(await domain.innerText()).toMatch(/^[a-z0-9-]+(\[\.\][a-z0-9-]+)+$/)
     expect(await page.locator('li.ioc[data-type="url"] .ioc-value').innerText()).toBe('hxxp://evil-c2[.]example[.]com/payload[.]bin')
     expect(await page.locator('li.ioc[data-type="ipv6"] .ioc-value').innerText()).toBe('2a0b[:]f4c2[:][:]1')
-    const track = page.getByRole('button', { name: /^Track .*IOC Tracker coming soon$/ })
-    expect(await track.count()).toBe(17)
-    for (const b of await track.all()) { await expect(b).toBeDisabled(); expect(await b.getAttribute('title')).toBe('IOC Tracker coming soon') }
+    const off = 'the IOC Tracker does not track this type'
+    await expect(page.locator('li.ioc .track button:enabled')).toHaveCount(11)
+    const track = page.getByRole('button', { name: new RegExp(`^Track .*${off}$`) })
+    await expect(track).toHaveCount(6)
+    for (const b of await track.all()) { await expect(b).toBeDisabled(); expect(await b.getAttribute('title')).toBe(off) }
     await expect(page.locator('li.ioc').first().getByText(/confidence \d\.\d\d/)).toBeVisible()
     await expect(page.locator('li.ioc[data-type="ipv4"]').first()).toContainText('seen in 1 other item')
   })

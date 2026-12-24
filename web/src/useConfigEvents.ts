@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { QUERY_KEY } from './dashboards'
 import { QUERY_KEY as INTEGRATIONS_KEY } from './integrations/types'
+import { IOC_KEY } from './ioc/data'
 import { SETTINGS_KEY } from './settings/types'
 import type { DashboardsData } from './dashboards'
 import { queryClient, sync } from './sync'
@@ -34,9 +35,14 @@ export function useConfigEvents() {
       // The settings pages show the file too: a hand edit shows on an open page.
       if (notice.kind === 'resync' || notice.kind === 'config') void queryClient.invalidateQueries({ queryKey: SETTINGS_KEY })
       if (notice.kind === 'resync') void queryClient.invalidateQueries({ queryKey: WIDGET_KEY })
+      // The IOC Tracker shows the file's ioc_tracker settings too.
+      if (notice.kind === 'resync' || notice.kind === 'config') void queryClient.invalidateQueries({ queryKey: IOC_KEY })
     })
     // Stored data changed (new items, enrichment): the widgets read again. The event carries no data.
-    source.addEventListener('items', () => { void queryClient.invalidateQueries({ queryKey: WIDGET_KEY }) })
+    source.addEventListener('items', () => {
+      void queryClient.invalidateQueries({ queryKey: WIDGET_KEY })
+      void queryClient.invalidateQueries({ queryKey: IOC_KEY })
+    })
     source.addEventListener('end', () => source.close())
     return () => source.close()
   }, [])

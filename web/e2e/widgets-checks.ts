@@ -293,12 +293,12 @@ export async function checkSourceHealth(page: Page) {
   expect(sql(`SELECT count(*) FROM tt.source_state WHERE source_id = 'fx-b' AND consecutive_failures = 3`)).toBe('1')
 }
 
-/** The IOC-hits widget says what it needs and asks the server for nothing; social and most-discussed ask, and say so when there is nothing yet. */
+/** The IOC-hits widget reads the tracker's hits (no /api/widgets call); social and most-discussed ask, and say so when there is nothing yet. */
 export async function checkEmptyStates(page: Page) {
   const requests: string[] = []
   page.on('request', r => { if (r.url().includes('/api/widgets/')) requests.push(r.url()) })
   await show(page, [{ id: 'so', type: 'social' }, { id: 'md', type: 'most-discussed' }, { id: 'ih', type: 'ioc-hits' }])
-  for (const [id, text] of [['so', 'No posts in this window'], ['md', 'No discussions found'], ['ih', 'Needs the IOC Tracker']]) await expect(widget(page, id)).toContainText(text)
+  for (const [id, text] of [['so', 'No posts in this window'], ['md', 'No discussions found'], ['ih', 'No hits yet']]) await expect(widget(page, id)).toContainText(text)
   await sleep(1500)
   expect(requests.filter(r => r.includes('/ioc-hits'))).toEqual([])
   expect(requests.some(r => r.includes('/api/widgets/social'))).toBe(true)

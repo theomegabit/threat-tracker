@@ -1,4 +1,9 @@
 import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { api } from '../api'
+import { inApp, iocHref, openIoc } from '../ioc/route'
+import type { Hit } from '../ioc/types'
+import Value from '../ioc/Value'
 import { fmtTime, num, query, useWidget } from './data'
 import type { Filters, Group, Item, ItemList, SocialPost } from './data'
 
@@ -221,4 +226,19 @@ export function Social({ filters }: { filters: Filters }) {
       <span className="meta">{p.platform}{p.author ? ` · ${p.author}` : ''} · {fmtTime(p.posted_at)}{p.score !== null ? ` · ${p.score} likes` : ''} · query: {p.query}</span>
     </li>
   })}</ul>
+}
+
+/** IocHits is the hits of the tracked indicators, unseen first (the server's order). */
+export function IocHits() {
+  const q = useQuery({ queryKey: ['widget', 'ioc-hits'], queryFn: () => api<{ hits: Hit[]; unseen: number; total: number }>('ioc-tracker/hits?limit=20', 'GET', undefined, true), refetchInterval: 15_000, retry: false, refetchOnWindowFocus: false })
+  if (q.isPending || q.isError) return <Status q={q} />
+  if (q.data.hits.length === 0) return <p className="muted">No hits yet. Indicators you track show here when a new feed item mentions them or a lookup result changes.</p>
+  return <div data-widget="ioc-hits"><p className="meta" data-unseen={q.data.unseen}>{q.data.unseen} unseen of {q.data.total}</p>
+    <ul className="rows">{q.data.hits.map(h => <li key={h.id} data-hit={h.kind} data-seen={h.seen}>
+      <span>{!h.seen && <span className="chip">new</span>} {h.ioc && <Value text={h.ioc.display} />}</span>
+      <span className="meta">{h.kind === 'feed-mention' ? 'Seen in a feed item' : 'Lookup result changed'} · {fmtTime(h.at)}{h.lookup ? ` · ${h.lookup.provider}: ${h.lookup.verdict ?? 'no verdict'}` : ''}</span>
+      {h.item && <a href={itemHref(h.item.id)}>{h.item.title}</a>}
+      {h.ioc && <a href={iocHref(h.ioc.id)} aria-label={`IOC Tracker entry for ${h.ioc.display}`} onClick={e => inApp(e, () => openIoc(h.ioc!.id))}>View in the IOC Tracker</a>}
+    </li>)}</ul>
+  </div>
 }

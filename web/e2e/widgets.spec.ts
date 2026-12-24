@@ -78,7 +78,7 @@ test('widget catalog', async ({ browser }) => {
     const c30 = num(`SELECT count(*) FROM tt.items i WHERE ${ago('30 days')} AND ${VISIBLE}`)
     const shown = await p.locator('.widget[data-type="count"] [data-count].big').evaluateAll(l => l.map(x => Number(x.getAttribute('data-count'))))
     expect(shown).toEqual([c24, c7, c30])
-    // The IOC-hits widget asks the server for nothing (it is an empty state until the IOC Tracker).
+    // The IOC-hits widget asks the server for nothing under /api/widgets (it reads the IOC Tracker's hits).
     expect(requests.filter(r => r.endsWith('/ioc-hits'))).toEqual([])
     expect(freshCsp).toEqual([])
     await fresh.close()

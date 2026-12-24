@@ -1,0 +1,14 @@
+/* Plain CSS only: the served CSP allows `style-src 'self'` and no inline styles. */
+.ioc-view h3, article[data-ioc] h3 { margin: 0 0 0.5rem; font-size: 1rem; }
+.ioc-fields { display: flex; flex-wrap: wrap; align-items: end; gap: 0.5rem; margin: 0.5rem 0; }
+.panel.ioc-fields { padding: 0.75rem 1rem; }
+.ioc-block { display: flex; flex-direction: column; width: 100%; }
+textarea { font: inherit; color: inherit; background: var(--tt-surface); border: 1px solid var(--tt-line); border-radius: 6px; padding: 0.25rem 0.5rem; }
+.ioc-scroll { overflow-x: auto; }
+.ioc-value { overflow-wrap: anywhere; user-select: all; }
+.ioc-bulk { margin: 0.5rem 0 0; }
+.chip.changed { color: var(--tt-danger); border-color: var(--tt-danger); }
+.ioc-changed { border-left: 3px solid var(--tt-danger); padding-left: 0.5rem; }
+.ioc-diff { font-weight: 600; font-size: 0.85rem; overflow-wrap: anywhere; }
+.ioc-provider p { margin: 0.2rem 0; overflow-wrap: anywhere; }
+.track { display: inline-flex; flex-wrap: wrap; gap: 0.3rem; align-items: center; }
