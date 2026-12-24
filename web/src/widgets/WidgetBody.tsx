@@ -3,13 +3,13 @@ import { sync } from '../sync'
 import type { Widget } from '../dashboards'
 import { EMPTY } from './catalog'
 import type { WidgetType } from './catalog'
-import { Actors, Count, CveTracker, Emerging, IocSummary, Kev, Severity, SourceHealth, Techniques, TopList, Timeline, Watchlist } from './bodies'
+import { Actors, Count, CveTracker, Emerging, IocSummary, Kev, MostDiscussed, Severity, SourceHealth, Social, Techniques, TopList, Timeline, Watchlist } from './bodies'
 import FilterEditor from './FilterEditor'
 import type { Filters } from './data'
 
 const BODIES: Partial<Record<WidgetType, (p: { filters: Filters }) => React.JSX.Element>> = {
   emerging: Emerging, 'top-list': TopList, count: Count, timeline: Timeline, severity: Severity, kev: Kev, watchlist: Watchlist,
-  'cve-tracker': CveTracker, actors: Actors, techniques: Techniques, 'ioc-summary': IocSummary, 'source-health': SourceHealth,
+  'cve-tracker': CveTracker, actors: Actors, techniques: Techniques, 'ioc-summary': IocSummary, 'source-health': SourceHealth, social: Social, 'most-discussed': MostDiscussed,
 }
 
 /** WidgetBody is what a widget shows under its title: its data, and a Filters panel that edits the widget's `filters` in the config file. */

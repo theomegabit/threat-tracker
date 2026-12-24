@@ -6,6 +6,7 @@
 package egress
 
 import (
+	"bytes"
 	"compress/gzip"
 	"context"
 	"crypto/tls"
@@ -25,6 +26,10 @@ import (
 
 	"golang.org/x/net/idna"
 )
+
+// maxPostBody caps a POST body (a token or session request is a few hundred
+// bytes).
+const maxPostBody = 64 << 10
 
 // Limits from design §4.6. They are variables only so the end-to-end suite can
 // build a deliberately broken client (brokenclient tag) to prove its checks can
@@ -127,7 +132,28 @@ type Request struct {
 	// MaxBody, when positive and below the client's own cap, is a smaller cap on
 	// the decoded body for this request; the read stops one byte past it.
 	MaxBody int64
+	// Post, when set, makes the request a POST with this body (for an API that
+	// hands out a token or a session). A POST never follows a redirect: the
+	// body may carry a credential and must not be sent anywhere but URL.
+	Post *Post
+	// NoRedirect refuses a redirect answer instead of following it
+	// (ErrRedirectRefused): for a caller that counts every request it sends,
+	// a followed redirect would be a request it never counted.
+	NoRedirect bool
 }
+
+// Post is the body of a POST request.
+type Post struct {
+	// ContentType is application/x-www-form-urlencoded or application/json.
+	ContentType string
+	Body        []byte
+}
+
+// ErrPostRedirect is a redirect answered to a POST: it is never followed.
+var ErrPostRedirect = errors.New("egress: a POST is never redirected")
+
+// ErrRedirectRefused is a redirect answered to a request made with NoRedirect.
+var ErrRedirectRefused = errors.New("egress: redirect refused")
 
 // Gate limits concurrent requests per destination. Enter is called with the
 // destination's normalized "host:port" before a request to it and may block; the
@@ -321,9 +347,11 @@ func sameOrigin(a, b *url.URL) bool {
 // hopState tracks, for one Do call, the credential header names and the gate
 // slot held by the hop in flight.
 type hopState struct {
-	names []string
-	gate  Gate
-	leave func()
+	names      []string
+	gate       Gate
+	leave      func()
+	post       bool
+	noRedirect bool
 }
 
 func (h *hopState) enter(ctx context.Context, u *url.URL) error {
@@ -424,6 +452,12 @@ func New(httpProxy, httpsProxy, version string) (*Client, error) {
 			hop, _ := req.Context().Value(hopStateKey{}).(*hopState)
 			if hop == nil {
 				return nil
+			}
+			if hop.post {
+				return ErrPostRedirect
+			}
+			if hop.noRedirect {
+				return ErrRedirectRefused
 			}
 			// Credentials stay with the exact origin they were meant for. Go
 			// copies the first request's headers onto every hop, so the check is
@@ -537,15 +571,28 @@ func (c *Client) Do(ctx context.Context, r Request) (*Response, error) {
 		}
 		names = append(names, name)
 	}
-	hop := &hopState{names: names, gate: r.Gate}
+	method, reqBody := http.MethodGet, io.Reader(nil)
+	if r.Post != nil {
+		if r.Post.ContentType != "application/x-www-form-urlencoded" && r.Post.ContentType != "application/json" {
+			return nil, errors.New("egress: a POST body must be a form or JSON")
+		}
+		if len(r.Post.Body) > maxPostBody {
+			return nil, errors.New("egress: the POST body is too large")
+		}
+		method, reqBody = http.MethodPost, bytes.NewReader(r.Post.Body)
+	}
+	hop := &hopState{names: names, gate: r.Gate, post: r.Post != nil, noRedirect: r.NoRedirect}
 	defer hop.exit()
 	ctx = context.WithValue(ctx, hopStateKey{}, hop)
 	if err := hop.enter(ctx, u); err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	req, err := http.NewRequestWithContext(ctx, method, u.String(), reqBody)
 	if err != nil {
 		return nil, fmt.Errorf("egress: bad request: %w", err)
+	}
+	if r.Post != nil {
+		req.Header.Set("Content-Type", r.Post.ContentType)
 	}
 	req.Header.Set("User-Agent", c.userAgent)
 	req.Header.Set("Accept", strings.Join(accept, ", "))

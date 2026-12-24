@@ -206,11 +206,12 @@ export async function checkTopLists(page: Page) {
   const scFrom = `tt.items i JOIN (SELECT item_id, count(DISTINCT source_id) AS n FROM (SELECT id AS item_id, source_id FROM tt.items UNION SELECT item_id, source_id FROM tt.item_sources) u GROUP BY 1) k ON k.item_id = i.id`
   expect(await ids('ts')).toEqual(top('k.n DESC, i.fetched_at DESC, i.id DESC LIMIT 4', scFrom))
   expect(await ids('tn')).toEqual(top('i.fetched_at DESC, i.id DESC LIMIT 3'))
-  // The ranking that needs discussions is offered but disabled, and the API says why.
+  // "Most discussed" is offered and answered (the suite stores no discussions, so the list is empty; discussion-e2e proves the ranking).
   await widget(page, 'tc').getByRole('button', { name: /^Filters for/ }).click()
-  await expect(widget(page, 'tc').getByRole('option', { name: /Most discussed/ })).toBeDisabled()
-  const refused = await call(page, 'widgets/top-list?rank_by=discussed')
-  expect(refused.status).toBe(400)
+  await expect(widget(page, 'tc').getByRole('option', { name: /Most discussed/ })).toBeEnabled()
+  const discussed = await call(page, 'widgets/top-list?rank_by=discussed')
+  expect(discussed.status).toBe(200)
+  expect((await call(page, 'widgets/top-list?rank_by=nonsense')).status).toBe(400)
 }
 
 export async function checkKev(page: Page) {
@@ -292,14 +293,16 @@ export async function checkSourceHealth(page: Page) {
   expect(sql(`SELECT count(*) FROM tt.source_state WHERE source_id = 'fx-b' AND consecutive_failures = 3`)).toBe('1')
 }
 
-/** Widgets whose data comes with later cards say so and ask the server for nothing. */
+/** The IOC-hits widget says what it needs and asks the server for nothing; social and most-discussed ask, and say so when there is nothing yet. */
 export async function checkEmptyStates(page: Page) {
   const requests: string[] = []
   page.on('request', r => { if (r.url().includes('/api/widgets/')) requests.push(r.url()) })
   await show(page, [{ id: 'so', type: 'social' }, { id: 'md', type: 'most-discussed' }, { id: 'ih', type: 'ioc-hits' }])
-  for (const [id, text] of [['so', 'Needs the social integration'], ['md', 'Needs the discussions integration'], ['ih', 'Needs the IOC Tracker']]) await expect(widget(page, id)).toContainText(text)
+  for (const [id, text] of [['so', 'No posts in this window'], ['md', 'No discussions found'], ['ih', 'Needs the IOC Tracker']]) await expect(widget(page, id)).toContainText(text)
   await sleep(1500)
-  expect(requests).toEqual([])
+  expect(requests.filter(r => r.includes('/ioc-hits'))).toEqual([])
+  expect(requests.some(r => r.includes('/api/widgets/social'))).toBe(true)
+  expect(requests.some(r => r.includes('/api/widgets/most-discussed'))).toBe(true)
 }
 
 /** Out-of-bounds filters are refused with a 400, and the endpoints answer a signed-in user only. */
@@ -307,7 +310,7 @@ export async function checkBoundsAndAuth(page: Page, anonymous: (path: string) =
   const bad = ['count?window=31d', 'count?window=30m', 'count?window=soon', 'count?severity=urgent', 'count?limit=51', 'emerging?mode=sideways', 'timeline?bucket=week', 'items?from=2026-01-01T00:00:00Z',
     `count?${Array.from({ length: 9 }, (_, i) => `keywords=k${i}`).join('&')}`, `count?keywords=${'x'.repeat(65)}`, `count?${Array.from({ length: 33 }, (_, i) => `sources=s${i}`).join('&')}`, 'cve-tracker?cves=notacve']
   for (const p of bad) expect([p, (await call(page, `widgets/${p}`)).status]).toEqual([p, 400])
-  for (const kind of ['emerging', 'top-list', 'count', 'timeline', 'severity', 'kev', 'watchlist', 'cve-tracker', 'actors', 'techniques', 'ioc-summary', 'source-health', 'items']) {
+  for (const kind of ['emerging', 'top-list', 'count', 'timeline', 'severity', 'kev', 'watchlist', 'cve-tracker', 'actors', 'techniques', 'ioc-summary', 'source-health', 'social', 'most-discussed', 'items']) {
     expect([kind, await anonymous(`/api/widgets/${kind}`)]).toEqual([kind, 401])
   }
 }

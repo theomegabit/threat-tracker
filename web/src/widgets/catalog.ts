@@ -27,7 +27,5 @@ export const CATALOG: Record<WidgetType, WidgetInfo> = {
 
 /** Widgets whose data arrives with a later card: a clear message, no data request, no made-up numbers. */
 export const EMPTY: Partial<Record<WidgetType, string>> = {
-  social: 'Needs the social integration (X, Bluesky or Mastodon queries). None is connected yet, so there are no posts to show.',
-  'most-discussed': 'Needs the discussions integration. Discussion counts are not collected yet, so nothing can be ranked.',
   'ioc-hits': 'Needs the IOC Tracker. Track indicators there and the ones that appear in new feed items will show here.',
 }

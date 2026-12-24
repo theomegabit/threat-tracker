@@ -33,14 +33,14 @@ test('widget catalog', async ({ browser }) => {
   await proof('timeline: bars equal SQL per hour; clicking a bar lists exactly that hour\'s items; Clear restores', () => checkTimelineBarClick(page))
   await proof('timeline: stacked by source per day equals SQL', () => checkTimelineBySource(page))
   await proof('severity: count by CVSS band equals SQL', () => checkSeverity(page))
-  await proof('top lists: CVSS, EPSS, source count and newest rank as SQL does; "most discussed" is disabled', () => checkTopLists(page))
+  await proof('top lists: CVSS, EPSS, source count and newest rank as SQL does; "most discussed" is answered', () => checkTopLists(page))
   await proof('KEV: added today, this week and this month equal SQL', () => checkKev(page))
   await proof('watchlist: hits and their reasons equal item_watch; watchlist-only count', () => checkWatchlist(page))
   await proof('CVE tracker: pinned CVEs show CVSS, EPSS, KEV and mentions; unknown CVE and missing EPSS trend are said', () => checkCveTracker(page))
   await proof('actors and techniques: mentions equal SQL', () => checkActorsTechniques(page))
   await proof('IOC summary: counts by type equal SQL; values defanged; no links', () => checkIocSummary(page))
   await proof('source health: state, errors and items per day equal SQL', () => checkSourceHealth(page))
-  await proof('empty-state widgets (social, most discussed, IOC hits) show their message and make no data request', () => checkEmptyStates(page))
+  await proof('IOC hits says what it needs and makes no data request; social and most discussed ask and say when there is nothing', () => checkEmptyStates(page))
   await proof('out-of-bounds filters get a 400; every widget endpoint refuses a signed-out request', async () => {
     const anon = await request.newContext({ ignoreHTTPSErrors: true, baseURL })
     try { await checkBoundsAndAuth(page, async p => (await anon.get(p)).status()) } finally { await anon.dispose() }
@@ -78,8 +78,8 @@ test('widget catalog', async ({ browser }) => {
     const c30 = num(`SELECT count(*) FROM tt.items i WHERE ${ago('30 days')} AND ${VISIBLE}`)
     const shown = await p.locator('.widget[data-type="count"] [data-count].big').evaluateAll(l => l.map(x => Number(x.getAttribute('data-count'))))
     expect(shown).toEqual([c24, c7, c30])
-    // Social chatter asks the server for nothing (its two widgets are empty states).
-    expect(requests.filter(r => r.endsWith('/social') || r.endsWith('/most-discussed') || r.endsWith('/ioc-hits'))).toEqual([])
+    // The IOC-hits widget asks the server for nothing (it is an empty state until the IOC Tracker).
+    expect(requests.filter(r => r.endsWith('/ioc-hits'))).toEqual([])
     expect(freshCsp).toEqual([])
     await fresh.close()
   })

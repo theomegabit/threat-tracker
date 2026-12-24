@@ -25,6 +25,8 @@ type widgetItem struct {
 	KEV         bool      `json:"kev"`
 	SourceCount int       `json:"source_count,omitempty"`
 	IOCCount    int       `json:"ioc_count,omitempty"`
+	Discussions int       `json:"discussions,omitempty"`
+	Platforms   int       `json:"platforms,omitempty"`
 	Reasons     []string  `json:"reasons,omitempty"`
 }
 
@@ -85,6 +87,8 @@ func (q *request) widgetTopList(ctx context.Context, f widgetFilters, now time.T
 	lim := b.add(f.limit)
 	var sql string
 	switch f.rankBy {
+	case "discussed":
+		return q.rankedByDiscussion(ctx, f, b, cte, lim, now.Add(-f.window))
 	case "source_count", "ioc_count":
 		rank := "sc.n"
 		if f.rankBy == "ioc_count" {

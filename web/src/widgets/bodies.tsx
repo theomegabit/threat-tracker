@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { fmtTime, num, query, useWidget } from './data'
-import type { Filters, Group, Item, ItemList } from './data'
+import type { Filters, Group, Item, ItemList, SocialPost } from './data'
 
 // Widget bodies (design §8.2). Charts are SVG with attributes only (the CSP
 // allows no inline style) and every item links to /items/{id}. Nothing here
@@ -37,7 +37,7 @@ export function TopList({ filters }: { filters: Filters }) {
   const q = useWidget<{ rank_by: string; items: Item[] }>('top-list', query(filters))
   if (q.isPending || q.isError) return <Status q={q} />
   if (q.data.items.length === 0) return <p className="muted">Nothing to rank in this window.</p>
-  const extra = (i: Item) => rank === 'epss' ? `EPSS ${num(i.epss, 3)}` : rank === 'source_count' ? `${i.source_count} sources` : rank === 'ioc_count' ? `${i.ioc_count} IOCs` : ''
+  const extra = (i: Item) => rank === 'epss' ? `EPSS ${num(i.epss, 3)}` : rank === 'source_count' ? `${i.source_count} sources` : rank === 'ioc_count' ? `${i.ioc_count} IOCs` : rank === 'discussed' ? `${i.discussions} posts` : ''
   return <ol className="rows ranked" data-rank={q.data.rank_by}>{q.data.items.map(i => <li key={i.id} data-item={i.id}>
     <a href={itemHref(i.id)}>{i.title}</a>
     <span className="meta">{i.source} · {fmtTime(i.fetched_at)}{i.cvss !== null ? ` · CVSS ${num(i.cvss)}` : ''}{i.kev ? ' · KEV' : ''}{extra(i) ? ` · ${extra(i)}` : ''}</span>
@@ -194,4 +194,31 @@ export function SourceHealth({ filters }: { filters: Filters }) {
       <td>{s.name || s.id}{s.enabled ? '' : ' (off)'}</td><td>{s.health}</td><td>{fmtTime(s.last_success_at)}</td>
       <td title={s.last_error}>{s.errors_24h}</td><td>{s.enabled ? fmtTime(s.next_run_at) : 'off'}</td><td>{s.items_24h}</td><td>{num(s.items_per_day_7d)}</td>
     </tr>)}</tbody></table>
+}
+
+/** webLink: a post's link is untrusted, so only an http(s) address is ever made a link. */
+const webLink = (u: string) => (/^https?:\/\//i.test(u) ? u : null)
+
+export function MostDiscussed({ filters }: { filters: Filters }) {
+  const q = useWidget<{ items: Item[] }>('most-discussed', query(filters))
+  if (q.isPending || q.isError) return <Status q={q} />
+  if (q.data.items.length === 0) return <p className="muted">No discussions found for items in this window. Turn on a discussion integration (Settings, Integrations) and give it time to run.</p>
+  return <ol className="rows ranked" data-widget="most-discussed">{q.data.items.map(i => <li key={i.id} data-item={i.id} data-discussions={i.discussions}>
+    <a href={itemHref(i.id)}>{i.title}</a>
+    <span className="meta">{i.discussions} {i.discussions === 1 ? 'post' : 'posts'} on {i.platforms} {i.platforms === 1 ? 'platform' : 'platforms'} · {i.source} · {fmtTime(i.fetched_at)}</span>
+  </li>)}</ol>
+}
+
+export function Social({ filters }: { filters: Filters }) {
+  const q = useWidget<{ posts: SocialPost[] }>('social', query(filters))
+  if (q.isPending || q.isError) return <Status q={q} />
+  if (q.data.posts.length === 0) return <p className="muted">No posts in this window. Add search queries to X, Bluesky or Mastodon (Settings, Integrations) and turn the integration on.</p>
+  return <ul className="rows" data-widget="social">{q.data.posts.map(p => {
+    const href = webLink(p.url)
+    const text = p.title || p.url
+    return <li key={`${p.platform} ${p.url}`} data-platform={p.platform}>
+      {href ? <a href={href} target="_blank" rel="noopener noreferrer">{text}</a> : <span>{text}</span>}
+      <span className="meta">{p.platform}{p.author ? ` · ${p.author}` : ''} · {fmtTime(p.posted_at)}{p.score !== null ? ` · ${p.score} likes` : ''} · query: {p.query}</span>
+    </li>
+  })}</ul>
 }

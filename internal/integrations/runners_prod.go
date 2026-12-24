@@ -2,7 +2,7 @@
 
 package integrations
 
-// runners are the clients this build has. The real clients (X, Bluesky,
-// Mastodon, Reddit, Hacker News, web search, GeoLite2) are later cards; each
-// adds its entry here. A real build has no mock.
-func runners() map[string]Runner { return map[string]Runner{} }
+// runners are the clients this build has. The discussion clients are in
+// discussionRunners; the remaining ones (web search, GeoLite2) are later cards
+// and add their entries here. A real build has no mock.
+func runners() map[string]Runner { return discussionRunners() }
