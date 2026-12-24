@@ -702,11 +702,13 @@ scn_redirect() {
   red_redirects=$(fx_log | awk '($2 == "reddittoken.test" || $2 == "bskyauth.test") && $5 == 307' | wc -l | tr -d ' ')
   red_search=$(fx_host redditapi.test); red_bsearch=$(fx_hosts bskyauth.test GET)
   red_rows=$(sql "SELECT count(*) FROM tt.discussions")
-  red_err="reddit: $(state_error reddit) | bluesky: $(state_error bluesky)"
+  # captured now: once the mode is back to normal a later pass may clear the recorded error
+  red_err_r=$(state_error reddit); red_err_b=$(state_error bluesky)
+  red_err="reddit: $red_err_r | bluesky: $red_err_b"
   mode normal
 }
 scn_redirect
-chk_redirect() { last="requests that reached the redirect target: $red_leak; redirected token/session POSTs: $red_redirects; searches made: reddit $red_search bluesky $red_bsearch; rows $red_rows; errors: $red_err"; [ "$red_leak" = 0 ] && [ "$red_redirects" -ge 2 ] && [ "$red_search" = 0 ] && [ "$red_bsearch" = 0 ] && [ "$red_rows" = 0 ] && [ -n "$(state_error reddit)" ] && [ -n "$(state_error bluesky)" ]; }
+chk_redirect() { last="requests that reached the redirect target: $red_leak; redirected token/session POSTs: $red_redirects; searches made: reddit $red_search bluesky $red_bsearch; rows $red_rows; errors: $red_err"; [ "$red_leak" = 0 ] && [ "$red_redirects" -ge 2 ] && [ "$red_search" = 0 ] && [ "$red_bsearch" = 0 ] && [ "$red_rows" = 0 ] && [ -n "$red_err_r" ] && [ -n "$red_err_b" ]; }
 check 'a redirect answered to the Reddit token request or the Bluesky session request is refused: nothing reaches the redirect target, no search is made, nothing is stored and the failure is recorded' chk_redirect
 
 # ── Hostile answers ───────────────────────────────────────────────────────
@@ -721,12 +723,13 @@ scn_garbage() {
   apply_config
   sleep 8
   gar_rows=$(sql "SELECT count(*) FROM tt.discussions")
-  gar_err="hn: $(state_error hackernews) | x: $(state_error x) | mastodon: $(state_error mastodon)"
+  gar_err_hn=$(state_error hackernews); gar_err_x=$(state_error x)
+  gar_err="hn: $gar_err_hn | x: $gar_err_x | mastodon: $(state_error mastodon)"
   gar_words=$(sql "SELECT count(*) FROM tt.integration_state WHERE last_error LIKE '%SERVER-SAID-THIS%'")
   mode normal
 }
 scn_garbage
-chk_garbage() { last="rows $gar_rows; errors: $gar_err; rows quoting the server: $gar_words"; [ "$gar_rows" = 0 ] && [ "$gar_words" = 0 ] && [ "$(state_error hackernews)" = 'parse: the answer could not be read' ] && [ "$(state_error x)" = 'parse: the answer could not be read' ]; }
+chk_garbage() { last="rows $gar_rows; errors: $gar_err; rows quoting the server: $gar_words"; [ "$gar_rows" = 0 ] && [ "$gar_words" = 0 ] && [ "$gar_err_hn" = 'parse: the answer could not be read' ] && [ "$gar_err_x" = 'parse: the answer could not be read' ]; }
 check 'an answer that is not JSON stores nothing and records a fixed category, never the words the server sent' chk_garbage
 scn_huge() {
   scn_hostile_setup
@@ -734,11 +737,12 @@ scn_huge() {
   apply_config
   sleep 8
   hug_rows=$(sql "SELECT count(*) FROM tt.discussions")
-  hug_err="hn: $(state_error hackernews) | mastodon: $(state_error mastodon)"
+  hug_err_hn=$(state_error hackernews); hug_err_m=$(state_error mastodon)
+  hug_err="hn: $hug_err_hn | mastodon: $hug_err_m"
   mode normal
 }
 scn_huge
-chk_huge() { last="rows $hug_rows; errors: $hug_err"; [ "$hug_rows" = 0 ] && [ "$(state_error hackernews)" = too_large ] && [ "$(state_error mastodon)" = too_large ]; }
+chk_huge() { last="rows $hug_rows; errors: $hug_err"; [ "$hug_rows" = 0 ] && [ "$hug_err_hn" = too_large ] && [ "$hug_err_m" = too_large ]; }
 check 'an answer over the size cap (2 MB against 1 MiB) stores nothing and records too_large' chk_huge
 scn_hostile() {
   scn_hostile_setup
