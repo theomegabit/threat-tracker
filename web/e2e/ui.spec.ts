@@ -81,7 +81,7 @@ test('UI shell: theme, tabs, grid, sync, presets, refusals, CSP', async ({ brows
     await expect(page.getByRole('button', { name: 'Add widget' })).toHaveCount(0)
     await page.getByLabel('Edit layout').check()
     await page.getByRole('button', { name: 'Add widget' }).click()
-    await expect(page.getByRole('region', { name: 'Widget catalog' }).getByRole('button')).toHaveCount(16)
+    await expect(page.getByRole('region', { name: 'Widget catalog' }).getByRole('button')).toHaveCount(17)
     for (const label of ['Count', 'Timeline', 'Top list']) {
       if (!(await page.getByRole('region', { name: 'Widget catalog' }).isVisible())) await page.getByRole('button', { name: 'Add widget' }).click()
       await page.getByRole('button', { name: `Add ${label}`, exact: true }).click()

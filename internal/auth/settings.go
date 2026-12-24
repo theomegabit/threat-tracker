@@ -559,6 +559,7 @@ var knownActions = []string{
 	"integration.update", "integration.test", "dashboards.update", "appearance.update",
 	"secret.set.requested", "secret.set", "secret.set.failed",
 	"settings.network.update", "settings.retention.update", "settings.grouping.update", "settings.watchlist.update", "settings.appearance.update",
+	"settings.llm.update", "llm.test",
 	"settings.config.download", "settings.secrets.update", "secrets.test", "setup.secrets.done",
 }
 
@@ -583,6 +584,9 @@ func knownSettingPaths() map[string]bool {
 	}
 	for _, f := range secretsProviderSection.Fields { // secrets.provider names a provider, never a secret
 		out[f.Path] = true
+	}
+	for _, p := range llmSettingPaths() {
+		out[p] = true
 	}
 	return out
 }

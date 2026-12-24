@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import type { Session } from '../api'
 import Account from '../Account'
 import IntegrationsPage from '../integrations/IntegrationsPage'
+import LLMPage from '../llm/LLMPage'
 import { sync } from '../sync'
 import AuditPage from './AuditPage'
 import ConfigPage from './ConfigPage'
@@ -29,7 +30,7 @@ export default function SettingsPage({ session, onSession }: { session: Session;
       {route.kind === 'unknown' && <section className="settings-block"><h2>No such settings page</h2><p>Choose a page from the list.</p></section>}
       {id === 'sources' && <SourcesPage />}
       {id === 'integrations' && <IntegrationsPage />}
-      {id === 'llm' && <Placeholder title="AI/LLM" path="llm" arrives="LLM" />}
+      {id === 'llm' && <LLMPage />}
       {id === 'secrets' && <SecretsPage />}
       {id === 'network' && <SectionForm section="network" title="Network" intro="Where the worker may connect. Private, loopback, link-local and metadata addresses are always blocked and cannot be allowed here." restartNote="A change applies without a restart: the egress proxy picks it up within about 10 seconds (about 2 seconds when it tightens the rules)." />}
       {id === 'data' && <>

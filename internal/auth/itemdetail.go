@@ -2,6 +2,7 @@ package auth
 
 import (
 	"encoding/csv"
+	"encoding/json"
 	"errors"
 	"net/url"
 	"os"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/theomegabit/threat-tracker/internal/config"
 	"github.com/theomegabit/threat-tracker/internal/grouping"
+	"github.com/theomegabit/threat-tracker/internal/llm"
 	"github.com/theomegabit/threat-tracker/internal/sources"
 )
 
@@ -72,9 +74,31 @@ type itemIOCGroup struct {
 	Capped bool `json:"capped"`
 }
 
+// itemLLM says which model made a field, and when. Every LLM-made field of the
+// answer carries llm: true so the page marks it (design §4.5).
+type itemLLM struct {
+	Provider string     `json:"provider,omitempty"`
+	Model    string     `json:"model,omitempty"`
+	At       *time.Time `json:"at,omitempty"`
+}
+
 type itemSummaryLLM struct {
 	Text string `json:"text"`
 	LLM  bool   `json:"llm"`
+	itemLLM
+}
+
+type itemTagsLLM struct {
+	Tags []string `json:"tags"`
+	LLM  bool     `json:"llm"`
+	itemLLM
+}
+
+// itemReviewLLM holds suggestions only; nothing extracted is changed by them.
+type itemReviewLLM struct {
+	Suggestions []llm.Suggestion `json:"suggestions"`
+	LLM         bool             `json:"llm"`
+	itemLLM
 }
 
 type itemRelated struct {
@@ -96,6 +120,8 @@ type itemDetailView struct {
 	FetchedAt    time.Time       `json:"fetched_at"`
 	Summary      *string         `json:"summary"`
 	SummaryLLM   *itemSummaryLLM `json:"summary_llm"`
+	TagsLLM      *itemTagsLLM    `json:"tags_llm"`
+	ReviewLLM    *itemReviewLLM  `json:"review_llm"`
 	CVEs         []itemCVE       `json:"cves"`
 	Actors       []itemActor     `json:"actors"`
 	Techniques   []string        `json:"techniques"`
@@ -262,6 +288,20 @@ func (q *request) buildItem(cfg *config.Config, h *itemHead, mode string) (*item
 	}
 	if h.llm != nil && *h.llm != "" {
 		v.SummaryLLM = &itemSummaryLLM{Text: *h.llm, LLM: true}
+	}
+	if err := q.itemLLMResults(h.id, v); err != nil {
+		return nil, err
+	}
+	// LLM output is shown only while its feature is on (design §8.4): turning a
+	// feature off hides what it made before, without deleting it.
+	if !cfg.LLM.Features.Summaries.Enabled {
+		v.SummaryLLM = nil
+	}
+	if !cfg.LLM.Features.Tagging.Enabled {
+		v.TagsLLM = nil
+	}
+	if !cfg.LLM.Features.ExtractionReview.Enabled {
+		v.ReviewLLM = nil
 	}
 
 	rows, err := pool.Query(ctx, `
@@ -751,4 +791,44 @@ func (q *request) itemDiscussions(cfg *config.Config, h *itemHead, cves []itemCV
 		}
 	}
 	return out, nil
+}
+
+// itemLLMResults adds what the LLM features stored for the item.
+func (q *request) itemLLMResults(id int64, v *itemDetailView) error {
+	rows, err := q.s.pool.Query(q.r.Context(), `SELECT feature, provider, model, created_at, result FROM tt.llm_results WHERE item_id = $1`, id)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var feature string
+		var by itemLLM
+		var at time.Time
+		var raw []byte
+		if err := rows.Scan(&feature, &by.Provider, &by.Model, &at, &raw); err != nil {
+			return err
+		}
+		by.At = &at
+		var res struct {
+			Tags        []string         `json:"tags"`
+			Suggestions []llm.Suggestion `json:"suggestions"`
+		}
+		if json.Unmarshal(raw, &res) != nil {
+			continue
+		}
+		switch {
+		case feature == llm.Summaries && v.SummaryLLM != nil:
+			v.SummaryLLM.itemLLM = by
+		case feature == llm.Tagging && len(res.Tags) > 0:
+			v.TagsLLM = &itemTagsLLM{Tags: res.Tags, LLM: true, itemLLM: by}
+		case feature == llm.ExtractionReview && len(res.Suggestions) > 0:
+			for i := range res.Suggestions {
+				if s := &res.Suggestions[i]; s.Kind == "ioc" {
+					s.Value = defang(s.Type, s.Value)
+				}
+			}
+			v.ReviewLLM = &itemReviewLLM{Suggestions: res.Suggestions, LLM: true, itemLLM: by}
+		}
+	}
+	return rows.Err()
 }

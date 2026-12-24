@@ -46,6 +46,9 @@ type Query struct {
 	// items in the window are grouped (a widget that shows the newest groups
 	// does not need the whole window). The answer says Truncated when it cut.
 	ScanLimit int
+	// NoMarks leaves the users' hidden marks out of the query: for the worker,
+	// which has no access to them.
+	NoMarks bool
 }
 
 // Item is one item of a group.
@@ -112,6 +115,13 @@ func Run(ctx context.Context, pool *pgxpool.Pool, q Query) (*Result, error) {
 	if broken("api-hidden") {
 		user = 0 // the old behaviour: nobody's hidden marks are looked at
 	}
+	notHidden := `
+		   AND NOT EXISTS (SELECT 1 FROM tt.item_marks m WHERE m.user_id = $2 AND m.item_id = i.id AND m.hidden)`
+	if q.NoMarks {
+		notHidden = `
+		   AND $2::bigint = 0`
+		user = 0
+	}
 	rows, err := pool.Query(ctx, `
 		SELECT i.id, i.title, i.source_id, i.canonical_url, i.published_at, i.fetched_at, i.cluster_key,
 		       coalesce((SELECT array_agg(c.cve_id ORDER BY c.cve_id) FROM tt.item_cves ic JOIN tt.cves c ON c.id = ic.cve_id WHERE ic.item_id = i.id), '{}'),
@@ -119,8 +129,7 @@ func Run(ctx context.Context, pool *pgxpool.Pool, q Query) (*Result, error) {
 		       coalesce((SELECT array_agg(s.source_id) FROM tt.item_sources s WHERE s.item_id = i.id), '{}'),
 		       (EXISTS (SELECT 1 FROM tt.item_watch w WHERE w.item_id = i.id) OR EXISTS (SELECT 1 FROM tt.ioc_hits h WHERE h.item_id = i.id))
 		  FROM tt.items i
-		 WHERE i.fetched_at >= $1
-		   AND NOT EXISTS (SELECT 1 FROM tt.item_marks m WHERE m.user_id = $2 AND m.item_id = i.id AND m.hidden)`+q.Extra+`
+		 WHERE i.fetched_at >= $1`+notHidden+q.Extra+`
 		 ORDER BY i.fetched_at DESC, i.id DESC
 		 LIMIT $3`, append([]any{q.Since, user, scan + 1}, q.ExtraArgs...)...)
 	if err != nil {

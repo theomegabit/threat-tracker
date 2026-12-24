@@ -30,3 +30,5 @@
 .secret-seal, .secret-keychain { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-top: 0.25rem; }
 .secret-command { white-space: pre-wrap; word-break: break-all; padding: 0.5rem; border: 1px solid var(--tt-line); border-radius: 4px; width: 100%; }
 .secret-help { margin: 0.25rem 0; font-size: 0.9em; }
+.llm-warning { padding: 0.5rem 0.75rem; border: 1px solid var(--tt-danger); border-radius: 6px; }
+.llm-warning p { margin: 0 0 0.3rem; }

@@ -387,6 +387,13 @@ Each provider has a monthly token budget and an estimated spend shown on the Ops
 
 A local endpoint on your own machine or network (for example `http://host.docker.internal:11434`) is normally blocked by the egress proxy. You can allow one exact host and port with `llm.providers.compatible.allow_private_endpoint`. This is the only exception to the private-address block.
 
+- **Settings.** The **AI / LLM** settings page saves the `llm` section. Keys are stored through the secrets controls, never in the file in clear. Setting or changing `allow_private_endpoint`, or moving the OpenAI-compatible base URL while it has a key, needs a fresh sign-in.
+- **What is sent.** Only items from the last 7 days are sent. Feed text goes in as quoted data that the model is told not to follow. Extraction review sees indicators of medium confidence (0.40 to 0.80) and the item's actors, and its answers are suggestions only. They never change what was extracted.
+- **Where the output shows.** Summaries, tags and review suggestions are marked as LLM-made, with the provider, model and time, on the item page. Each feature's output is shown only while that feature is on. The **LLM usage** widget on the Ops tab shows tokens, the spend estimate and any pause.
+- **Budgets.** Usage is counted in tokens as the provider reports them, per UTC month. When a budget is used up, every feature using that provider pauses until the next month. A budget of 0 means no budget. Daily caps count calls per UTC day, and a call that cannot be counted is not made.
+- **Egress hosts.** If the egress allowlist is on, allow the chosen provider's host: `api.anthropic.com`, `api.openai.com`, `api.x.ai` or `generativelanguage.googleapis.com`, or your compatible endpoint.
+- **Proof.** `make llm-e2e` runs all five providers against a fixture. It covers zero calls while off, marked output, budgets and daily caps, injected and out-of-schema answers (stored as nothing), keys only to their own host, and the re-authentication guards.
+
 ## Dashboard and widgets
 
 The dashboard is a grid of widgets across as many tabs as you like. Click **Edit layout** to drag and resize. Layouts are saved separately for desktop, tablet and phone.

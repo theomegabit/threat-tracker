@@ -14,6 +14,7 @@ import (
 	"github.com/theomegabit/threat-tracker/internal/grouping"
 	"github.com/theomegabit/threat-tracker/internal/integrations"
 	"github.com/theomegabit/threat-tracker/internal/ioctrack"
+	"github.com/theomegabit/threat-tracker/internal/llm"
 	"github.com/theomegabit/threat-tracker/internal/sources"
 )
 
@@ -85,6 +86,26 @@ func runSources(ctx context.Context, logger *slog.Logger, version string, pool *
 		tracker.Run(ctx)
 	}()
 	defer func() { <-trackerDone }()
+	// The LLM features (design §11): each off by default; nothing is sent until
+	// a provider and a feature are on and the warning was acknowledged.
+	models := &llm.Manager{
+		Pool:   pool,
+		Logger: logger,
+		HTTP:   client,
+		Config: func() *config.Config {
+			cfg, _ := watcher.Current()
+			return cfg
+		},
+		Secret:        vault.secret,
+		IntervalScale: scale,
+		Tick:          tick,
+	}
+	modelsDone := make(chan struct{})
+	go func() {
+		defer close(modelsDone)
+		models.Run(ctx)
+	}()
+	defer func() { <-modelsDone }()
 	enrichDone := make(chan struct{})
 	go func() {
 		defer close(enrichDone)

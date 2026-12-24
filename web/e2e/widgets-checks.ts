@@ -310,7 +310,7 @@ export async function checkBoundsAndAuth(page: Page, anonymous: (path: string) =
   const bad = ['count?window=31d', 'count?window=30m', 'count?window=soon', 'count?severity=urgent', 'count?limit=51', 'emerging?mode=sideways', 'timeline?bucket=week', 'items?from=2026-01-01T00:00:00Z',
     `count?${Array.from({ length: 9 }, (_, i) => `keywords=k${i}`).join('&')}`, `count?keywords=${'x'.repeat(65)}`, `count?${Array.from({ length: 33 }, (_, i) => `sources=s${i}`).join('&')}`, 'cve-tracker?cves=notacve']
   for (const p of bad) expect([p, (await call(page, `widgets/${p}`)).status]).toEqual([p, 400])
-  for (const kind of ['emerging', 'top-list', 'count', 'timeline', 'severity', 'kev', 'watchlist', 'cve-tracker', 'actors', 'techniques', 'ioc-summary', 'source-health', 'social', 'most-discussed', 'items']) {
+  for (const kind of ['emerging', 'top-list', 'count', 'timeline', 'severity', 'kev', 'watchlist', 'cve-tracker', 'actors', 'techniques', 'ioc-summary', 'source-health', 'social', 'most-discussed', 'llm-usage', 'items']) {
     expect([kind, await anonymous(`/api/widgets/${kind}`)]).toEqual([kind, 401])
   }
 }

@@ -187,7 +187,7 @@ func (q *request) putIntegration() {
 		jsonError(q.w, 404, "no such integration")
 		return
 	}
-	raw, _, ok := q.integrationCfg()
+	raw, before, ok := q.integrationCfg()
 	if !ok {
 		return
 	}
@@ -233,6 +233,15 @@ func (q *request) putIntegration() {
 			jsonOK(w, map[string]any{"error": "cannot turn on " + d.Label + ": " + strings.Join(labels, ", ") + " not set", "missing": missing})
 			return
 		}
+	}
+	// An alias in the file must not carry this edit to another section (the
+	// compatible LLM endpoint, say, which needs a fresh re-authentication).
+	paths := make([]string, len(changes))
+	for i, c := range changes {
+		paths[i] = c.Path
+	}
+	if !q.onlyChanges(before, edited, paths) {
+		return
 	}
 	api := q.s.integrations
 	newHash, err := api.writer.Save(edited, current)

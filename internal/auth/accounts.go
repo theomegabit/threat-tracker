@@ -47,6 +47,10 @@ func (s *Service) routes() {
 	s.route("GET /api/integrations", "full", (*request).listIntegrations)
 	s.route("PUT /api/integrations/{id}", "full", (*request).putIntegration)
 	s.route("POST /api/integrations/{id}/test", "full", (*request).testIntegration)
+	// LLM settings (design §11): their own API; see llm.go.
+	s.route("GET /api/llm", "full", (*request).getLLM)
+	s.route("PUT /api/llm", "full", (*request).putLLM)
+	s.route("POST /api/llm/{id}/test", "full", (*request).testLLM)
 	s.route("GET /api/settings/audit", "full", (*request).getAuditPage)
 	s.route("GET /api/settings/config", "full", (*request).getConfigFile)
 	s.route("GET /api/settings/config/download", "full", (*request).downloadConfigFile)
