@@ -1520,7 +1520,8 @@
                     "social",
                     "most-discussed",
                     "source-health",
-                    "ioc-hits"
+                    "ioc-hits",
+                    "llm-usage"
                   ]
                 },
                 "title": {

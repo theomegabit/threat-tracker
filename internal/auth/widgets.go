@@ -56,7 +56,7 @@ const (
 
 // widgetKinds are the endpoints. "items" is not a widget: it is the list
 // behind Count's expansion and the timeline's bars.
-var widgetKinds = []string{"emerging", "top-list", "count", "timeline", "severity", "kev", "watchlist", "cve-tracker", "actors", "techniques", "ioc-summary", "source-health", "social", "most-discussed", "items"}
+var widgetKinds = []string{"emerging", "top-list", "count", "timeline", "severity", "kev", "watchlist", "cve-tracker", "actors", "techniques", "ioc-summary", "source-health", "social", "most-discussed", "llm-usage", "items"}
 
 var severityBands = []string{"critical", "high", "medium", "low", "none"}
 
@@ -322,7 +322,7 @@ func (q *request) widget(kind string) {
 	// Only two widgets need the config file (the grouping defaults, the list of
 	// sources); the others do not read or check it on every request.
 	var cfg *config.Config
-	if kind == "emerging" || kind == "source-health" || kind == "social" {
+	if kind == "emerging" || kind == "source-health" || kind == "social" || kind == "llm-usage" {
 		if cfg = q.itemsCfg(); cfg == nil {
 			return
 		}
@@ -372,6 +372,8 @@ func (q *request) widget(kind string) {
 		out, err = q.widgetSourceHealth(ctx, f, cfg, now)
 	case "social":
 		out, err = q.widgetSocial(ctx, f, cfg, now)
+	case "llm-usage":
+		out, err = q.widgetLLM(ctx, cfg)
 	case "most-discussed":
 		out, err = q.widgetMostDiscussed(ctx, f, now)
 	case "items":

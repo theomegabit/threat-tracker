@@ -1,7 +1,7 @@
 // The widget catalog (design §8.2): the `type` values of the config schema, a
 // label, a one-line description and the size a new widget gets on a 12-column
 // grid.
-export const WIDGET_TYPES = ['emerging', 'top-list', 'count', 'timeline', 'severity', 'kev', 'watchlist', 'cve-tracker', 'actors', 'techniques', 'ioc-summary', 'social', 'most-discussed', 'source-health', 'ioc-hits'] as const
+export const WIDGET_TYPES = ['emerging', 'top-list', 'count', 'timeline', 'severity', 'kev', 'watchlist', 'cve-tracker', 'actors', 'techniques', 'ioc-summary', 'social', 'most-discussed', 'source-health', 'ioc-hits', 'llm-usage'] as const
 export type WidgetType = (typeof WIDGET_TYPES)[number]
 
 export interface WidgetInfo { label: string; shows: string; w: number; h: number }
@@ -22,5 +22,6 @@ export const CATALOG: Record<WidgetType, WidgetInfo> = {
   'most-discussed': { label: 'Most discussed', shows: 'Items ranked by discussion count', w: 4, h: 6 },
   'source-health': { label: 'Source health', shows: 'Last success, errors, next poll, items per day', w: 6, h: 5 },
   'ioc-hits': { label: 'Tracked IOC hits', shows: 'Tracked IOCs that appeared in new feed items, or whose lookup results changed', w: 4, h: 5 },
+  'llm-usage': { label: 'LLM usage', shows: 'Tokens, spend estimate and pauses per LLM provider this month', w: 12, h: 3 },
 }
 

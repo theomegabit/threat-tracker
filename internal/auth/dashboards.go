@@ -116,7 +116,7 @@ func (q *request) putAppearance() {
 // changed meanwhile, and nothing is written (409). The audit row names the
 // action and the section, never a value.
 func (q *request) dashboardChange(action, target, base string, edit func(raw []byte) ([]byte, error)) {
-	raw, _, ok := q.dashboardCfg()
+	raw, before, ok := q.dashboardCfg()
 	if !ok {
 		return
 	}
@@ -132,6 +132,10 @@ func (q *request) dashboardChange(action, target, base string, edit func(raw []b
 	edited, err := edit(raw)
 	if err != nil {
 		jsonError(q.w, 400, "invalid request")
+		return
+	}
+	// An alias in the file must not carry this edit outside its section.
+	if !q.onlyChanges(before, edited, []string{target}) {
 		return
 	}
 	newHash, err := q.s.dashboards.writer.Save(edited, current)

@@ -18,7 +18,7 @@ const (
 
 // WidgetTypes lists the widget types of design §8.2. It is the enum of
 // Widget.Type (the JSON Schema is generated from the struct tag).
-var WidgetTypes = []string{"emerging", "top-list", "count", "timeline", "severity", "kev", "watchlist", "cve-tracker", "actors", "techniques", "ioc-summary", "social", "most-discussed", "source-health", "ioc-hits"}
+var WidgetTypes = []string{"emerging", "top-list", "count", "timeline", "severity", "kev", "watchlist", "cve-tracker", "actors", "techniques", "ioc-summary", "social", "most-discussed", "source-health", "ioc-hits", "llm-usage"}
 
 // Dashboard is one tab of the widget dashboard.
 type Dashboard struct {
@@ -30,7 +30,7 @@ type Dashboard struct {
 // Widget is one widget on a dashboard tab.
 type Widget struct {
 	ID      string         `yaml:"id" json:"id"`
-	Type    string         `yaml:"type" json:"type" jsonschema:"enum=emerging,enum=top-list,enum=count,enum=timeline,enum=severity,enum=kev,enum=watchlist,enum=cve-tracker,enum=actors,enum=techniques,enum=ioc-summary,enum=social,enum=most-discussed,enum=source-health,enum=ioc-hits"`
+	Type    string         `yaml:"type" json:"type" jsonschema:"enum=emerging,enum=top-list,enum=count,enum=timeline,enum=severity,enum=kev,enum=watchlist,enum=cve-tracker,enum=actors,enum=techniques,enum=ioc-summary,enum=social,enum=most-discussed,enum=source-health,enum=ioc-hits,enum=llm-usage"`
 	Title   string         `yaml:"title" json:"title"`
 	Filters map[string]any `yaml:"filters" json:"filters"`
 	Layout  WidgetLayout   `yaml:"layout" json:"layout"`

@@ -169,8 +169,8 @@ test('settings', async ({ browser }) => {
     await expect(page.locator('article[data-integration="nvd"]')).toBeVisible()
   })
 
-  await proof('AI/LLM and IOC Tracker are read-only placeholders that name their YAML path', async () => {
-    for (const [id, title, path, card] of [['llm', 'AI/LLM', 'llm', 'LLM'], ['ioc-tracker', 'IOC Tracker', 'ioc_tracker', 'IOC Tracker']]) {
+  await proof('IOC Tracker is a read-only placeholder that names its YAML path', async () => {
+    for (const [id, title, path, card] of [['ioc-tracker', 'IOC Tracker', 'ioc_tracker', 'IOC Tracker']]) {
       await openSettings(page, id)
       const s = page.locator(`section[aria-label="${title}"]`)
       await expect(s.locator('code', { hasText: new RegExp(`^${path}$`) })).toBeVisible()

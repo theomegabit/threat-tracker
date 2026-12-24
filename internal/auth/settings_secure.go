@@ -98,6 +98,21 @@ func (q *request) getSecretsStatus() {
 	})
 }
 
+// onlyChanges reports whether saving edited would change the parsed
+// configuration only under paths, and answers 400 itself when it would change
+// more: a YAML anchor and alias in the file carry one edit to other keys, and a
+// page without the guards of those keys (the re-authentication of
+// llm_guard.go, the secret rules) must not change them that way. An edited file
+// that does not parse is left to the writer, which validates every save.
+func (q *request) onlyChanges(before *config.Config, edited []byte, paths []string) bool {
+	after, issues := config.CheckRaw(edited)
+	if after == nil || config.HasErrors(issues) || sameExcept(before, after, paths) {
+		return true
+	}
+	jsonError(q.w, 400, "this change would also change other settings through a YAML alias (&anchor/*alias) in the file; remove the alias first")
+	return false
+}
+
 // sameExcept reports whether two parsed configs are equal everywhere except
 // under the given dotted paths (e.g. "retention.items", or "sources" for the
 // whole list). A YAML anchor and alias make one edit change several keys: a

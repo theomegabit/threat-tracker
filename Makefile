@@ -18,7 +18,7 @@ GO_BUILD := CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(V
 .PHONY: help web build lint image sbom scan noshell config-e2e compose-e2e \
         init up unlock down logs restart backup \
         config-validate config-show security-check require-compose \
-        journey-e2e db-e2e config-versions-e2e secrets-e2e sealed-e2e keychain-e2e egress-e2e sources-e2e ui-e2e item-e2e rotate-key extract-corpus extract-e2e enrich-e2e grouping-e2e widgets-e2e integrations-e2e discussion-e2e websearch-e2e ioc-e2e ioc-view-e2e settings-e2e refdata
+        journey-e2e db-e2e config-versions-e2e secrets-e2e sealed-e2e keychain-e2e egress-e2e sources-e2e ui-e2e item-e2e rotate-key extract-corpus extract-e2e enrich-e2e grouping-e2e widgets-e2e integrations-e2e discussion-e2e websearch-e2e llm-e2e ioc-e2e ioc-view-e2e settings-e2e refdata
 
 help: ## Show this help
 	@echo "ThreatTracker targets:"
@@ -203,6 +203,9 @@ discussion-e2e: ## Prove the discussion integrations end to end: five platforms 
 
 websearch-e2e: ## Prove web search end to end: four providers store results, the item page shows them, caps, keys only to their host, no key in logs or the database, redirects refused, hostile answers, zero calls when off, CSP
 	./scripts/websearch-e2e.sh
+
+llm-e2e: ## Prove the AI/LLM providers and features end to end: a fixture for the four APIs and a compatible server, marked output, budgets and caps, injection, keys, the private-endpoint guard, zero calls when off
+	./scripts/llm-e2e.sh
 
 ioc-e2e: ## Prove the IOC Tracker backend on the real stack: preview, submit, import and export, feed-mention hits, share-off zero calls, re-check changes, caps, roles, audit
 	./scripts/ioc-e2e.sh

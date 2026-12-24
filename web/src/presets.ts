@@ -45,6 +45,7 @@ const TABS: [name: string, widgets: Spec[]][] = [
   ['Ops', [
     ['source-health', '', {}, 0, 0, 8, 7],
     ['timeline', 'Items per day', { window: '7d', bucket: 'day', stack_by: 'source' }, 8, 0, 4, 7],
+    ['llm-usage', '', {}, 0, 7, 12, 3],
   ]],
 ]
 

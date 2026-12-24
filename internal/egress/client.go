@@ -31,6 +31,9 @@ import (
 // bytes).
 const maxPostBody = 64 << 10
 
+// MaxTimeout bounds a request's own Timeout.
+const MaxTimeout = 5 * time.Minute
+
 // Limits from design §4.6. They are variables only so the end-to-end suite can
 // build a deliberately broken client (brokenclient tag) to prove its checks can
 // fail; nothing else changes them.
@@ -140,6 +143,11 @@ type Request struct {
 	// (ErrRedirectRefused): for a caller that counts every request it sends,
 	// a followed redirect would be a request it never counted.
 	NoRedirect bool
+	// Timeout, when positive, replaces the client's 30 s total and 20 s
+	// response-header limits for this request (at most MaxTimeout). Only the
+	// LLM clients set it: a model may take longer than a feed to answer
+	// (design §11.2, the provider's request timeout).
+	Timeout time.Duration
 }
 
 // Post is the body of a POST request.
@@ -378,6 +386,7 @@ type hopStateKey struct{}
 // Client fetches URLs through the egress proxy and nothing else.
 type Client struct {
 	http      *http.Client
+	long      *http.Client // for Request.Timeout: no header deadline
 	userAgent string
 }
 
@@ -431,6 +440,10 @@ func New(httpProxy, httpsProxy, version string) (*Client, error) {
 	if rootCAs != nil {
 		transport.TLSClientConfig = &tls.Config{RootCAs: rootCAs, MinVersion: tls.VersionTLS12}
 	}
+	// The same transport without the header deadline, for requests that set
+	// their own (longer) Timeout.
+	patient := transport.Clone()
+	patient.ResponseHeaderTimeout = 0
 	client := &http.Client{
 		Transport: transport,
 		Timeout:   timeout, // covers connecting, redirects and reading the body
@@ -474,7 +487,9 @@ func New(httpProxy, httpsProxy, version string) (*Client, error) {
 			return hop.enter(req.Context(), req.URL)
 		},
 	}
-	return &Client{http: client, userAgent: userAgent(version)}, nil
+	long := *client
+	long.Transport = patient
+	return &Client{http: client, long: &long, userAgent: userAgent(version)}, nil
 }
 
 // NewFromEnv reads the proxy the Compose file gives the worker. Missing
@@ -613,7 +628,13 @@ func (c *Client) Do(ctx context.Context, r Request) (*Response, error) {
 		conditional = true
 	}
 
-	resp, err := c.http.Do(req) // #nosec G107 G704 -- the URL is the caller's; the proxy enforces the SSRF policy
+	doer := c.http
+	if r.Timeout > 0 && c.long != nil {
+		patient := *c.long
+		patient.Timeout = min(r.Timeout, MaxTimeout)
+		doer = &patient
+	}
+	resp, err := doer.Do(req) // #nosec G107 G704 -- the URL is the caller's; the proxy enforces the SSRF policy
 	if err != nil {
 		return nil, unwrap(err)
 	}

@@ -201,6 +201,19 @@ export function SourceHealth({ filters }: { filters: Filters }) {
     </tr>)}</tbody></table>
 }
 
+/** LLMUsage is the Ops view of the LLM providers: what was used this month, and which are paused. */
+export function LLMUsage() {
+  const q = useWidget<{ providers: { id: string; label: string; enabled: boolean; monthly_token_budget: number; month: string; input_tokens: number; output_tokens: number; calls: number; spend_estimate: number; paused: boolean }[] }>('llm-usage', '')
+  if (q.isPending || q.isError) return <Status q={q} />
+  if (q.data.providers.length === 0) return <p className="muted">No LLM provider is on (Settings, AI/LLM).</p>
+  return <table className="grid-table"><thead><tr><th>Provider</th><th>Calls</th><th>Input tokens</th><th>Output tokens</th><th>Budget</th><th>Spend (estimate)</th><th>State</th></tr></thead>
+    <tbody>{q.data.providers.map(p => <tr key={p.id} data-provider={p.id} data-paused={p.paused}>
+      <td>{p.label}</td><td>{p.calls}</td><td>{p.input_tokens}</td><td>{p.output_tokens}</td>
+      <td>{p.monthly_token_budget > 0 ? p.monthly_token_budget : 'none'}</td><td>${p.spend_estimate.toFixed(2)}</td>
+      <td>{p.paused ? 'Budget used up: paused until next month' : p.enabled ? 'on' : 'off'}</td>
+    </tr>)}</tbody></table>
+}
+
 /** webLink: a post's link is untrusted, so only an http(s) address is ever made a link. */
 const webLink = (u: string) => (/^https?:\/\//i.test(u) ? u : null)
 

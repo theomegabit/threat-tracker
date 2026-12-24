@@ -3,7 +3,7 @@ import { api } from '../api'
 import { broken } from './broken'
 import IocSection from './IocSection'
 import SafeHtml from './SafeHtml'
-import type { ItemCVE, ItemDetail as Detail, Marks } from './types'
+import type { ItemCVE, ItemDetail as Detail, LLMMade, Marks } from './types'
 import './item.css'
 
 const when = (t: string | null) => (t ? <time dateTime={t}>{new Date(t).toLocaleString()}</time> : <span>unknown</span>)
@@ -11,6 +11,12 @@ const num = (n: number | null, d = 1) => (n === null ? '–' : n.toFixed(d))
 const PLATFORMS: Record<string, string> = { x: 'X', bluesky: 'Bluesky', mastodon: 'Mastodon', reddit: 'Reddit', hackernews: 'Hacker News', web: 'Web' }
 /** A feed's link is untrusted: only http(s) is ever made a link. */
 const webUrl = (u: string | null) => (u !== null && /^https?:\/\//i.test(u) ? u : null)
+
+/** Marker goes on everything a language model wrote (design §11). */
+function Marker({ by, what }: { by: LLMMade; what: string }) {
+  return <p><span className="chip llm">LLM-made</span> <span className="ioc-meta">{what}
+    {by.model && <> · {by.provider} {by.model}</>}{by.at && <> · <time dateTime={by.at}>{new Date(by.at).toLocaleString()}</time></>}</span></p>
+}
 
 function Vulnerability({ c }: { c: ItemCVE }) {
   return <li className="cve" data-cve={c.id}>
@@ -62,7 +68,7 @@ export default function ItemDetailView({ id, onOpen }: { id: number; onOpen: (id
       <h3 id="sec-summary">Summary</h3>
       {item.summary ? <SafeHtml html={item.summary} /> : <p className="empty">No summary.</p>}
       {showLLM && <div className="llm-summary" data-llm>
-        <p><span className="chip llm">LLM-made</span> <span className="ioc-meta">written by a language model; check it against the source</span></p>
+        <Marker by={item.summary_llm ?? {}} what="written by a language model; check it against the source" />
         <p>{item.summary_llm?.text}</p>
       </div>}
     </section>
@@ -79,6 +85,20 @@ export default function ItemDetailView({ id, onOpen }: { id: number; onOpen: (id
     </section>}
 
     <IocSection id={item.id} groups={item.iocs.groups} />
+
+    {item.tags_llm && <section className="item-section" aria-labelledby="sec-tags" data-llm-tags>
+      <h3 id="sec-tags">Suggested tags</h3>
+      <Marker by={item.tags_llm} what="suggested by a language model" />
+      <p>{item.tags_llm.tags.length === 0 ? <span className="empty">None.</span> : item.tags_llm.tags.map(t => <span key={t} className="chip">{t}</span>)}</p>
+    </section>}
+
+    {item.review_llm && item.review_llm.suggestions.length > 0 && <section className="item-section" aria-labelledby="sec-review" data-llm-review>
+      <h3 id="sec-review">Extraction review</h3>
+      <Marker by={item.review_llm} what="suggestions only; nothing was changed" />
+      <ul className="plain">{item.review_llm.suggestions.map(s => <li key={`${s.kind}-${s.type}-${s.value}`} data-verdict={s.verdict}>
+        <strong>{s.verdict === 'keep' ? 'Keep' : 'Drop'}</strong> {s.type} <code>{s.value}</code> <span className="ioc-meta">{s.reason}</span>
+      </li>)}</ul>
+    </section>}
 
     <section className="item-section" aria-labelledby="sec-also">
       <h3 id="sec-also">Also reported by</h3>
