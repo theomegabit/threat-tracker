@@ -525,3 +525,79 @@ select {
   flex-wrap: wrap;
   gap: 0.5rem;
 }
+
+/* Setup, passkey enrolment and sign-in: one centred card. */
+.auth-page {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 2rem 1rem;
+}
+
+.auth-card {
+  width: 100%;
+  max-width: 24rem;
+  background: var(--tt-surface);
+  border: 1px solid var(--tt-line);
+  border-radius: 12px;
+  padding: 2rem;
+  box-shadow: 0 8px 30px rgb(0 0 0 / 18%);
+}
+
+.auth-brand {
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--tt-accent);
+  margin-bottom: 1.25rem;
+}
+
+.auth-card h2 {
+  font-size: 1.4rem;
+  margin-bottom: 0.25rem;
+}
+
+.auth-hint {
+  color: var(--tt-muted);
+  font-size: 0.9rem;
+  margin: 0 0 1.25rem;
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.auth-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+
+.auth-form input:not([type='checkbox']) {
+  width: 100%;
+  padding: 0.55rem 0.7rem;
+}
+
+.auth-form label.auth-check {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 400;
+}
+
+.auth-card button.primary {
+  width: 100%;
+  padding: 0.6rem 0.7rem;
+  font-weight: 600;
+  margin-top: 0.4rem;
+}
+
+.auth-card .error {
+  margin: 1rem 0 0;
+  font-size: 0.9rem;
+}

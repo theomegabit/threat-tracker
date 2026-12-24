@@ -11,9 +11,9 @@ export default function App() {
   const [session, setSession] = useState<Session | null>(null), [error, setError] = useState('')
   useEffect(() => { let active = true; api<Session>('session').then(s => { if (active) setSession(s) }).catch(() => { if (active) setError('Authentication unavailable. Reload to retry.') }); const expired = () => { api<Session>('session').then(s => { if (active) setSession(s) }).catch(() => { if (active) setError('Authentication unavailable. Reload to retry.') }) }; window.addEventListener('tt-session-expired', expired); return () => { active = false; window.removeEventListener('tt-session-expired', expired) } }, [])
   if (session && session.authenticated && !session.setup && !session.enrolment) return <SignedIn session={session} onSession={setSession} />
-  return <main><h1>ThreatTracker</h1>{error && <p role="alert">{error}</p>}{!session && !error && <p>Loading…</p>}
+  return <main className="auth-page"><div className="auth-card"><h1 className="auth-brand">ThreatTracker</h1>{error && <p role="alert" className="error">{error}</p>}{!session && !error && <p className="muted">Loading…</p>}
     {session && (session.setup || session.enrolment ? <Setup session={session} onSession={setSession} /> : <SignIn onSession={setSession} />)}
-  </main>
+  </div></main>
 }
 
 /** SignedIn shows the first-run secrets step once (until Continue), then the app. */
