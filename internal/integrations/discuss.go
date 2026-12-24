@@ -21,8 +21,8 @@ import (
 	"github.com/theomegabit/threat-tracker/internal/sources"
 )
 
-// The discussion clients (design §10): Hacker News, Bluesky, Mastodon, Reddit
-// and X. Each is a small file with the platform's search request and the
+// The discussion clients (design §10): Hacker News, Bluesky, Mastodon, Reddit,
+// X and web search (discuss_web.go). Each is a small file with the platform's search request and the
 // mapping of its answer to Post; everything they share is here: the pass over
 // the candidates and the social queries, the one place a request is counted
 // and sent, Retry-After, and the cleaning of what comes back before it is
@@ -37,6 +37,7 @@ const (
 	discMaxBody    = 1 << 20 // one search answer
 	discMaxPosts   = 25      // posts kept from one search
 	discMaxTitle   = 300     // runes
+	discMaxSnippet = 500     // runes
 	discMaxAuthor  = 100     // runes
 	discMaxURL     = 2048    // bytes
 	discMaxQuery   = 200     // runes of one query
@@ -56,10 +57,12 @@ type Post struct {
 	Author   string
 	Score    *float64
 	PostedAt time.Time // the zero time is "unknown"
+	Snippet  string    // web search results only
 }
 
-// getFn makes one counted search request and returns the answer's body.
-type getFn func(ctx context.Context, rawURL string, headers map[string]string) ([]byte, error)
+// getFn makes one counted search request and returns the answer's body. It is a
+// GET, or with jsonBody a POST of that JSON.
+type getFn func(ctx context.Context, rawURL string, headers map[string]string, jsonBody ...[]byte) ([]byte, error)
 
 // searchFn looks one query up. since limits a social query to recent posts
 // (the zero time: no limit).
@@ -85,6 +88,11 @@ type discussionRunner struct {
 	id     string
 	social func(*config.Config) []string
 	search searchFn
+	// scrub, when set, replaces every request error before anything else sees
+	// it (web search: the URL may hold the key).
+	scrub func(rawURL string, err error) error
+	// forbidden403 reports a 403 as a refused credential, like a 401.
+	forbidden403 bool
 }
 
 var backoff = struct {
@@ -111,17 +119,24 @@ func setBackoff(id string, d time.Duration) {
 // request against the day's allowance before it is sent; a test's one request
 // was counted by the framework before the runner was called.
 func (r discussionRunner) getter(c *Call, reserve bool) getFn {
-	return func(ctx context.Context, rawURL string, headers map[string]string) ([]byte, error) {
+	return func(ctx context.Context, rawURL string, headers map[string]string, jsonBody ...[]byte) ([]byte, error) {
 		if reserve && !sources.Broken("disc-noreserve") && !c.Reserve(ctx) {
 			return nil, errStop
 		}
-		resp, err := c.HTTP.Do(ctx, egress.Request{
+		req := egress.Request{
 			URL: rawURL, Accept: []string{"application/json"}, Headers: headers, MaxBody: discMaxBody,
 			// Each request is counted before it is sent: a redirect would be a
 			// second request nobody counted, so it is refused.
-			NoRedirect: true,
-		})
+			NoRedirect: r.scrub == nil || !sources.Broken("web-redirect"),
+		}
+		if len(jsonBody) > 0 {
+			req.Post = &egress.Post{ContentType: "application/json", Body: jsonBody[0]}
+		}
+		resp, err := c.HTTP.Do(ctx, req)
 		if err != nil {
+			if r.scrub != nil {
+				err = r.scrub(rawURL, err)
+			}
 			return nil, r.requestErr(err)
 		}
 		return resp.Body, nil
@@ -135,7 +150,11 @@ func (r discussionRunner) requestErr(err error) error {
 	if !errors.As(err, &se) {
 		return err
 	}
-	switch se.Code {
+	code := se.Code
+	if code == 403 && r.forbidden403 {
+		code = 401
+	}
+	switch code {
 	case 401:
 		ForgetToken(r.id)
 		return ErrCredentialRefused
@@ -342,6 +361,7 @@ func cleanPost(p Post, now time.Time) (Post, bool) {
 	p.URL = u
 	p.Title = cleanText(p.Title, discMaxTitle)
 	p.Author = cleanText(p.Author, discMaxAuthor)
+	p.Snippet = cleanText(p.Snippet, discMaxSnippet)
 	if p.Score != nil && (math.IsNaN(*p.Score) || math.IsInf(*p.Score, 0) || math.Abs(*p.Score) > 1e12) {
 		p.Score = nil
 	}
@@ -405,7 +425,7 @@ func (m *Manager) store(ctx context.Context, groupKey string, posts []Post) erro
 	}
 	now := m.Now()
 	seen := map[string]bool{}
-	var plat, urls, titles, authors []string
+	var plat, urls, titles, authors, snippets []string
 	var scores []*float64
 	var posted []*time.Time
 	for _, p := range posts {
@@ -416,6 +436,7 @@ func (m *Manager) store(ctx context.Context, groupKey string, posts []Post) erro
 		seen[p.Platform+"\x00"+p.URL] = true
 		plat, urls, titles, authors = append(plat, p.Platform), append(urls, p.URL), append(titles, p.Title), append(authors, p.Author)
 		scores = append(scores, p.Score)
+		snippets = append(snippets, p.Snippet)
 		var at *time.Time
 		if !p.PostedAt.IsZero() {
 			t := p.PostedAt.UTC()
@@ -429,13 +450,14 @@ func (m *Manager) store(ctx context.Context, groupKey string, posts []Post) erro
 	if len(urls) == 0 {
 		return nil
 	}
-	_, err := m.Pool.Exec(ctx, `INSERT INTO tt.discussions (group_key, platform, url, title, author, score, posted_at, fetched_at)
-		SELECT $1::text, p, u, nullif(t, ''), nullif(a, ''), s, d, $7::timestamptz
-		  FROM unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::float8[], $8::timestamptz[]) AS x(p, u, t, a, s, d)
+	_, err := m.Pool.Exec(ctx, `INSERT INTO tt.discussions (group_key, platform, url, title, author, score, posted_at, fetched_at, snippet)
+		SELECT $1::text, p, u, nullif(t, ''), nullif(a, ''), s, d, $7::timestamptz, nullif(n, '')
+		  FROM unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::float8[], $8::timestamptz[], $9::text[]) AS x(p, u, t, a, s, d, n)
 		ON CONFLICT (group_key, platform, url) DO UPDATE
 		   SET title = excluded.title, author = excluded.author, score = excluded.score,
-		       posted_at = coalesce(excluded.posted_at, tt.discussions.posted_at), fetched_at = excluded.fetched_at`,
-		groupKey, plat, urls, titles, authors, scores, now, posted)
+		       posted_at = coalesce(excluded.posted_at, tt.discussions.posted_at), fetched_at = excluded.fetched_at,
+		       snippet = excluded.snippet`,
+		groupKey, plat, urls, titles, authors, scores, now, posted, snippets)
 	if err != nil {
 		if ctx.Err() == nil {
 			m.Logger.Warn("discussions could not be stored", "integration", firstOf(plat))

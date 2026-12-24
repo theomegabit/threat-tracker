@@ -353,6 +353,15 @@ At each integration's interval the worker looks up the newest, highest-ranked it
 - **Egress hosts.** The egress allowlist is off by default. If you turn it on, allow what you enabled: `hn.algolia.com` (Hacker News), `api.bsky.app` (Bluesky without a sign-in) or `bsky.social` (Bluesky signed in), your Mastodon instance's host, `www.reddit.com` and `oauth.reddit.com` (Reddit), `api.x.com` (X). They are not allowed automatically.
 - **Proof.** `make discussion-e2e` runs all five against a fixture, including caps, token reuse, credentials only to their own host, hostile answers and zero requests while an integration is off.
 
+### Web search (Brave, Tavily, Exa or SerpAPI)
+
+Choose one provider and save its API key; the keys saved for the others are kept when you switch. The worker looks items up the same way as the discussion integrations above (CVE ID, else URL plus title words), one request per item, counted against the daily cap before it is sent. Redirects are not followed, answers over 1 MiB are refused, and only http or https links are stored, with a plain-text title and snippet.
+
+- **Where the results show.** The item page's **Web** section lists the count, up to ten results with title, host, snippet and time, and when the provider was last asked. **Most discussed** counts web results like the posts of any platform, although a search result is not always a discussion.
+- **Limits.** Exa is asked for results only, not page contents, so its results usually have no snippet. Tavily results usually have no date. A Tavily `advanced` search costs two credits but counts as one call against the daily cap.
+- **Egress hosts.** If the egress allowlist is on, allow the chosen provider's host: `api.search.brave.com`, `api.tavily.com`, `api.exa.ai` or `serpapi.com`.
+- **Proof.** `make websearch-e2e` runs all four against a fixture, including the cap, keys only to their own host and in no log or table, refused redirects, hostile answers and zero requests while off.
+
 ## AI / LLM providers
 
 LLM features are optional and **every provider is disabled by default**. Nothing is sent anywhere until you do all three of these:
