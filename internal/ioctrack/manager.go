@@ -89,6 +89,23 @@ func (m *Manager) Run(ctx context.Context) {
 			}
 		}
 	}()
+	wg.Add(1)
+	go func() { // the Test button (test.go)
+		defer wg.Done()
+		for ctx.Err() == nil {
+			func() {
+				defer func() {
+					if r := recover(); r != nil {
+						m.Logger.Error("an ioc provider test failed unexpectedly")
+					}
+				}()
+				m.drainTests(ctx)
+			}()
+			if !sleep(ctx, testTick) {
+				return
+			}
+		}
+	}()
 	for ctx.Err() == nil {
 		func() {
 			defer func() {
@@ -238,8 +255,8 @@ func (m *Manager) providerPass(ctx context.Context, p LookupProvider) {
 		if !st.Enabled {
 			return
 		}
-		if !m.lookup(ctx, cur, p, st.DailyCap, d) {
-			return // the day's allowance is used up (or cannot be counted)
+		if !m.lookup(ctx, p, st, d) {
+			return // an allowance is used up (or cannot be counted)
 		}
 	}
 }
@@ -260,8 +277,64 @@ func (m *Manager) reserve(ctx context.Context, provider string, limit int) bool 
 	return integrations.Reserve(ctx, m.Pool, m.Logger, nil, "ioc:"+provider, limit)
 }
 
+// reserveMinute takes one of the provider's per-minute slots: at most limit
+// requests are counted in any 60 seconds, by the database's clock, so a restart
+// of the worker does not reset the window. One statement; no lock outlives it.
+// A slot that cannot be counted is not taken (fails closed).
+func (m *Manager) reserveMinute(ctx context.Context, provider string, limit int) bool {
+	if limit <= 0 || sources.Broken("ioc-nominute") { // the fault for the end-to-end suite: the limit is not looked at
+		return true
+	}
+	var n int
+	err := m.Pool.QueryRow(ctx, `INSERT INTO tt.integration_state AS s (integration_id, recent_calls)
+		VALUES ($1, ARRAY[clock_timestamp()])
+		ON CONFLICT (integration_id) DO UPDATE SET recent_calls = ARRAY(
+			SELECT t FROM unnest(s.recent_calls) AS t WHERE t > clock_timestamp() - interval '60 seconds') || clock_timestamp()
+		WHERE (SELECT count(*) FROM unnest(s.recent_calls) AS t WHERE t > clock_timestamp() - interval '60 seconds') < $2
+		RETURNING cardinality(recent_calls)`, "ioc:"+provider, limit).Scan(&n)
+	if err != nil {
+		if !errors.Is(err, pgx.ErrNoRows) && ctx.Err() == nil {
+			m.Logger.Warn("ioc tracker could not count a call; the request is not sent", "provider", provider, "err", err)
+		}
+		return false
+	}
+	return true
+}
+
+// allow takes the request's per-minute slot, then counts it against the day.
+func (m *Manager) allow(ctx context.Context, provider string, st Settings) bool {
+	return m.reserveMinute(ctx, provider, st.PerMinute) && m.reserve(ctx, provider, st.DailyCap)
+}
+
+// call runs one lookup with its deadline; a panic is a failed lookup.
+func (m *Manager) call(ctx context.Context, cfg *config.Config, p LookupProvider, ioc IOC) (res Result, err error) {
+	lctx, cancel := context.WithTimeout(ctx, lookupTimeout)
+	defer cancel()
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("internal")
+		}
+	}()
+	c := &Call{Cfg: cfg, HTTP: m.HTTP, Secret: m.Secret}
+	res, err = p.Lookup(lctx, c, ioc)
+	// Defence in depth: the provider refused an answer that echoed its key,
+	// but its mapping also builds text (prefixed tags, related names). The
+	// result as it would be stored is checked once more for every key the
+	// lookup placed.
+	if err == nil && c.echoed(res) && !sources.Broken("ioc-echo") {
+		return Result{}, ErrAnswerHasCredential
+	}
+	return res, err
+}
+
+// normalized is a result's summary as stored: tags and related names cleaned,
+// dates checked, the link printable and cut.
+func normalized(res Result) summary {
+	return summary{Tags: clean(res.Tags, 50, 100), Related: clean(res.Related, 50, 200), FirstSeen: sane(res.FirstSeen), LastSeen: sane(res.LastSeen), Link: strings.ToValidUTF8(truncate(printable(res.Link), 500), "")}
+}
+
 // lookup asks the provider about one indicator and stores the answer. It
-// returns false when the day's allowance is used up (or cannot be counted).
+// returns false when an allowance is used up (or cannot be counted).
 //
 // The due list is read once per pass, and the indicator may have been unshared,
 // archived or deleted since. So the row is read again as the last step before
@@ -273,8 +346,8 @@ func (m *Manager) reserve(ctx context.Context, provider string, limit int) bool 
 // slow provider (web's own deadline is shorter than lookupTimeout). A
 // reservation spent on an indicator that turns out to be no longer due is lost
 // (fails closed: it only lowers the day's allowance).
-func (m *Manager) lookup(ctx context.Context, cfg *config.Config, p LookupProvider, dailyCap int, d due) bool {
-	if !m.reserve(ctx, p.ID(), dailyCap) {
+func (m *Manager) lookup(ctx context.Context, p LookupProvider, st Settings, d due) bool {
+	if !m.allow(ctx, p.ID(), st) {
 		return false
 	}
 	still := `AND t.status = 'active' ` + shareCond()
@@ -293,18 +366,14 @@ func (m *Manager) lookup(ctx context.Context, cfg *config.Config, p LookupProvid
 		return true
 	}
 	d.typ, d.value = typ, value
-	lctx, cancel := context.WithTimeout(ctx, lookupTimeout)
-	defer cancel()
-	var res Result
-	var lerr error
-	func() {
-		defer func() {
-			if r := recover(); r != nil {
-				lerr = fmt.Errorf("internal")
-			}
-		}()
-		res, lerr = p.Lookup(lctx, &Call{Cfg: cfg, HTTP: m.HTTP, Secret: m.Secret}, IOC{ID: d.id, Type: d.typ, Value: d.value})
-	}()
+	// The configuration is read again here too: the reservation can wait on a
+	// lock, and the provider (or the tracker) may have been switched off while
+	// it did. The request uses the configuration as it is now.
+	cfg := m.cfg()
+	if cfg == nil || !cfg.IOCTracker.Enabled || !p.Settings(cfg).Enabled {
+		return false
+	}
+	res, lerr := m.call(ctx, cfg, p, IOC{ID: d.id, Type: d.typ, Value: d.value})
 	err = pgx.BeginFunc(ctx, m.Pool, func(tx pgx.Tx) error { return m.store(ctx, tx, p.ID(), d, res, lerr) })
 	if err != nil && ctx.Err() == nil {
 		m.Logger.Warn("ioc tracker could not store a lookup", "provider", p.ID(), "err", err)
@@ -394,8 +463,18 @@ func signature(verdict string, score *float64, s summary) string {
 // describe is the fixed text kept for a failed lookup: a category, never the
 // server's words.
 func describe(err error) string {
-	if sources.Broken("ioc-errtext") { // fault for the end-to-end suite: the server's words are kept
+	if sources.Broken("ioc-errtext") || sources.Broken("ioc-rawerr") { // faults for the end-to-end suite: the error's own words are kept
 		return truncate(err.Error(), 120)
+	}
+	switch {
+	case errors.Is(err, ErrNoCredential):
+		return "auth: a credential is not set or cannot be read"
+	case errors.Is(err, ErrLookupFailed):
+		return "request: the lookup request failed"
+	case errors.Is(err, ErrAnswerHasCredential):
+		return "answer: the answer contained the credential; nothing was kept"
+	case errors.Is(err, errAnswer), errors.Is(err, errRefused):
+		return err.Error()
 	}
 	return truncate(sources.Describe(err), 120)
 }
@@ -428,7 +507,7 @@ func (m *Manager) store(ctx context.Context, tx pgx.Tx, provider string, d due, 
 				verdict = VerdictUnknown
 			}
 			res.Score = finiteScore(res.Score)
-			s := summary{Tags: clean(res.Tags, 50, 100), Related: clean(res.Related, 50, 200), FirstSeen: sane(res.FirstSeen), LastSeen: sane(res.LastSeen), Link: strings.ToValidUTF8(truncate(printable(res.Link), 500), "")}
+			s := normalized(res)
 			sj, err := json.Marshal(s)
 			if err != nil {
 				return err

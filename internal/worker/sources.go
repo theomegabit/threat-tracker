@@ -65,9 +65,9 @@ func runSources(ctx context.Context, logger *slog.Logger, version string, pool *
 	}()
 	defer func() { <-integrationsDone }()
 	// The IOC Tracker: the cross-reference of tracked indicators with the items
-	// collected (local, no network) and the re-check scheduler. No lookup
-	// provider is registered in a real build; a shared, active, due indicator is
-	// looked up only through the egress client, one counted request at a time.
+	// collected (local, no network) and the re-check scheduler with its lookup
+	// providers (all off by default): a shared, active, due indicator is looked
+	// up only through the egress client, one counted request at a time.
 	tracker := &ioctrack.Manager{
 		Pool:   pool,
 		Logger: logger,

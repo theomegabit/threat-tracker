@@ -395,14 +395,14 @@ func (m *Manager) drainTests(ctx context.Context) {
 	// Look before deleting: a delete that finds nothing still fires the
 	// statement trigger that keeps the queue's counter, and this runs every tick.
 	var pending bool
-	if err := m.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM tt.integration_test_requests)`).Scan(&pending); err != nil || !pending {
+	if err := m.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM tt.integration_test_requests WHERE integration_id NOT LIKE 'ioc:%')`).Scan(&pending); err != nil || !pending {
 		if err != nil && ctx.Err() == nil {
 			m.Logger.Warn("integration test requests could not be read", "err", err)
 		}
 		return
 	}
 	rows, err := m.Pool.Query(ctx, `DELETE FROM tt.integration_test_requests WHERE integration_id IN (
-		SELECT integration_id FROM tt.integration_test_requests ORDER BY requested_at LIMIT 5 FOR UPDATE SKIP LOCKED)
+		SELECT integration_id FROM tt.integration_test_requests WHERE integration_id NOT LIKE 'ioc:%' ORDER BY requested_at LIMIT 5 FOR UPDATE SKIP LOCKED)
 		RETURNING integration_id, requested_at`)
 	if err != nil {
 		if ctx.Err() == nil {

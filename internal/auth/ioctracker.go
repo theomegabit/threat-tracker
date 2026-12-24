@@ -42,19 +42,21 @@ const (
 )
 
 type iocAPI struct {
-	path string
-	ref  *extract.RefData
+	path   string
+	writer *config.Writer
+	ref    *extract.RefData
+	tests  iocTests
 }
 
 // EnableIOCTracker turns on /api/ioc-tracker (design §8.6). The tracked
 // indicators live in the database; the settings come from the config file.
 // Call it before the server starts serving.
-func (s *Service) EnableIOCTracker(path string) error {
+func (s *Service) EnableIOCTracker(path string, writer *config.Writer) error {
 	ref, err := extract.Bundled()
 	if err != nil {
 		return err
 	}
-	s.iocs = &iocAPI{path: path, ref: ref}
+	s.iocs = &iocAPI{path: path, writer: writer, ref: ref, tests: iocTests{last: map[string]time.Time{}}}
 	return nil
 }
 

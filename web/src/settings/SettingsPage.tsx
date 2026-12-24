@@ -6,7 +6,7 @@ import LLMPage from '../llm/LLMPage'
 import { sync } from '../sync'
 import AuditPage from './AuditPage'
 import ConfigPage from './ConfigPage'
-import Placeholder from './Placeholder'
+import IocTrackerPage from './IocTrackerPage'
 import SecretsPage from './SecretsPage'
 import SectionForm from './SectionForm'
 import SourcesPage from './SourcesPage'
@@ -40,7 +40,7 @@ export default function SettingsPage({ session, onSession }: { session: Session;
       {id === 'account' && <Account session={session} onSession={onSession} />}
       {id === 'appearance' && <SectionForm section="appearance" title="Appearance" intro="The colour theme. The theme switch in the top bar changes the same setting." onSaved={() => void sync.reload()} />}
       {id === 'watchlist' && <SectionForm section="watchlist" title="Watchlist" intro="Items that mention these are flagged." />}
-      {id === 'ioc-tracker' && <Placeholder title="IOC Tracker" path="ioc_tracker" arrives="IOC Tracker" />}
+      {id === 'ioc-tracker' && <IocTrackerPage />}
       {id === 'audit' && <AuditPage />}
       {id === 'config' && <ConfigPage />}
     </div>

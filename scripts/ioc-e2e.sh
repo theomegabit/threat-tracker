@@ -21,11 +21,12 @@
 #   - web cannot write lookups or hits (beyond marking a hit seen) and the worker
 #     cannot edit tracked indicators (database role checks).
 #
-# The only lookup provider is a mock that exists only in the e2e build (tag e2e):
+# The only lookup provider switched on is a mock that exists only in the e2e
+# build (tag e2e; the real providers have their own suite, ioc-providers-e2e):
 # one GET per lookup to a fixture standing in for "the public internet"
 # (mock.test, wildcard DNS on a public-range address, reached only through the
 # egress proxy), so the suite needs no internet apart from pinned packages for
-# the STIX validator. A real build has no provider at all.
+# the STIX validator. A real build has no mock.
 #
 # Isolation: one unique Compose project and one free loopback port per run; the
 # suite only touches containers, networks, volumes and images of its own project
@@ -1150,9 +1151,9 @@ check 'the worker did not log a tracked indicator' chk_logs_clean
 chk_summary() {
   req GET ioc-tracker
   last="$(cat "$scratch/resp.json" | head -c 300)"
-  [ "$code" = 200 ] && [ "$(pj 'd["enabled"]')" = True ] && [ "$(pj 'd["default_share"]')" = False ] && [ "$(pj '[p["id"] for p in d["providers"]]')" = "['mock']" ] && [ "$(pj 'len(d["types"])')" = 13 ]
+  [ "$code" = 200 ] && [ "$(pj 'd["enabled"]')" = True ] && [ "$(pj 'd["default_share"]')" = False ] && [ "$(pj 'len(d["providers"])')" = 16 ] && [ "$(pj '[p["id"] for p in d["providers"] if p["enabled"] and p["id"] != "mock"]')" = '[]' ] && [ "$(pj '"mock" in [p["id"] for p in d["providers"]]')" = True ] && [ "$(pj 'len(d["types"])')" = 13 ]
 }
-check 'GET /api/ioc-tracker reports the settings, the supported types and the registered providers (the mock in the e2e build)' chk_summary
+check 'GET /api/ioc-tracker reports the settings, the supported types and the registered providers (fifteen real ones, all off, and the e2e-only mock)' chk_summary
 
 if validate_config; then pass 'the config file the suite wrote still validates (e2e build)'; else fail 'the config file the suite wrote still validates (e2e build)'; redact <"$scratch/validate.log" | head -n 10; fi
 

@@ -169,14 +169,12 @@ test('settings', async ({ browser }) => {
     await expect(page.locator('article[data-integration="nvd"]')).toBeVisible()
   })
 
-  await proof('IOC Tracker is a read-only placeholder that names its YAML path', async () => {
-    for (const [id, title, path, card] of [['ioc-tracker', 'IOC Tracker', 'ioc_tracker', 'IOC Tracker']]) {
-      await openSettings(page, id)
-      const s = page.locator(`section[aria-label="${title}"]`)
-      await expect(s.locator('code', { hasText: new RegExp(`^${path}$`) })).toBeVisible()
-      await expect(s).toContainText(`arrive with the ${card} card`)
-      await expect(s.locator('input, select, textarea, button')).toHaveCount(0)
-    }
+  await proof('IOC Tracker: the page has the tracker settings and the provider cards, and names its YAML path', async () => {
+    await openSettings(page, 'ioc-tracker')
+    const s = page.locator('[data-settings-page="ioc-tracker"]')
+    await expect(s.locator('code', { hasText: /^ioc_tracker$/ })).toBeVisible()
+    await expect(s.locator('[data-section="ioc_tracker"]')).toBeVisible()
+    await expect(s.locator('[data-provider="virustotal"]')).toBeVisible()
   })
 
   await proof('Network: the allowlist saves to the file, survives a reload, reaches the egress proxy and is audited; a bad domain is refused; a hand edit shows', async () => {
@@ -290,6 +288,10 @@ test('settings', async ({ browser }) => {
     expect(auditCount('settings.appearance.update')).toBeGreaterThanOrEqual(1)
   })
 
+  // All settings/{section} reads share one limit of 120 a minute, which the proofs above can use up; the
+  // reload after the refused save below would then be answered 429. Start it in a fresh minute.
+  await sleep(61_000)
+
   await proof('a save made against a stale file is refused (409) and the form keeps its edits; "Save my edits over the file" then saves them', async () => {
     await openSettings(page, 'watchlist')
     const s = section(page, 'watchlist')
@@ -374,6 +376,13 @@ test('settings', async ({ browser }) => {
 
   await proof('a YAML alias cannot carry a generic save into another section: retention.items aliased into auth.session_max_age makes the save refused (400) and the file unchanged', async () => {
     const good = readFile()
+    // The proofs poll this route, so a read here can meet the per-route limit (429, one minute): wait it out.
+    const retention = async () => {
+      let read = await call(page, 'settings/retention')
+      if (read.status === 429) console.log('     the retention read met the rate limit; waiting it out')
+      for (let w = 0; read.status === 429 && w < 15; w++) { await sleep(5_000); read = await call(page, 'settings/retention') }
+      return read
+    }
     try {
       // The anchor must be on the key the save changes (retention.items) and come first
       // in the file, so the auth block (whatever its style) moves to the end, in block
@@ -392,12 +401,12 @@ test('settings', async ({ browser }) => {
       expect(aliased).toContain('&ttl')
       expect(aliased).toContain('*ttl')
       handEdit(aliased)
-      await until('the server sees the aliased file', async () => (await call(page, 'settings/retention')).body.values?.items === '30d')
+      await until('the server sees the aliased file', async () => ((await retention()).body.values as { items?: string } | undefined)?.items === '30d')
       const before = readFile()
       // A 409 only means the file moved between the read and the save: try again with the fresh version.
       let r = { status: 0, body: {} as Record<string, unknown> }
       for (let n = 0; n < 3; n++) {
-        r = await call(page, 'settings/retention', 'PUT', { base: (await call(page, 'settings/retention')).body.hash, values: { items: '7y' } }, await csrfToken(page))
+        r = await call(page, 'settings/retention', 'PUT', { base: (await retention()).body.hash, values: { items: '7y' } }, await csrfToken(page))
         if (r.status !== 409) break
         await sleep(500)
       }
@@ -406,7 +415,7 @@ test('settings', async ({ browser }) => {
       expect(readFile()).toBe(before)
     } finally {
       handEdit(good)
-      await until('the server sees the restored file', async () => (await call(page, 'settings/retention')).body.hash !== undefined && !readFile().includes('&ttl'))
+      await until('the server sees the restored file', async () => (await retention()).body.hash !== undefined && !readFile().includes('&ttl'))
     }
   })
   await proof('Sources: the list reports a credential only as set and its kind; an edit that leaves it empty keeps the stored reference; an auth template with anything beyond one scheme word is refused', async () => {

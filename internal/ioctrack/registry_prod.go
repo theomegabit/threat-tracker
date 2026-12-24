@@ -2,7 +2,6 @@
 
 package ioctrack
 
-// providers are the lookup providers this build has: none. The real providers
-// (design §10.1) are a later card; each adds its entry here. A real build has no
-// mock.
-func providers() []LookupProvider { return nil }
+// providers are the lookup providers of a real build (design §10.1). A real
+// build has no mock.
+func providers() []LookupProvider { return realProviders() }
