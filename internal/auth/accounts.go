@@ -71,6 +71,21 @@ func (s *Service) routes() {
 	s.route("PUT /api/items/{id}/marks", "full", (*request).putItemMarks)
 	s.route("GET /api/items/{id}/iocs.csv", "full", (*request).itemIOCsCSV)
 	s.route("GET /api/items/{id}/iocs.stix.json", "full", (*request).itemIOCsSTIX)
+	// IOC Tracker (design §8.6): submit, cross-reference, re-check requests, hits.
+	s.route("GET /api/ioc-tracker", "full", (*request).iocSummary)
+	s.route("POST /api/ioc-tracker/preview", "full", (*request).iocPreview)
+	s.route("GET /api/ioc-tracker/iocs", "full", (*request).iocList)
+	s.route("POST /api/ioc-tracker/iocs", "full", (*request).iocSubmit)
+	s.route("POST /api/ioc-tracker/iocs/bulk", "full", (*request).iocSubmitBulk)
+	s.route("POST /api/ioc-tracker/iocs/bulk-action", "full", (*request).iocBulkAction)
+	s.route("GET /api/ioc-tracker/iocs/{id}", "full", (*request).iocGet)
+	s.route("PATCH /api/ioc-tracker/iocs/{id}", "full", (*request).iocEdit)
+	s.route("DELETE /api/ioc-tracker/iocs/{id}", "full", (*request).iocDelete)
+	s.route("POST /api/ioc-tracker/import", "full", (*request).iocImport)
+	s.route("GET /api/ioc-tracker/export.csv", "full", (*request).iocExportCSV)
+	s.route("GET /api/ioc-tracker/export.stix.json", "full", (*request).iocExportSTIX)
+	s.route("GET /api/ioc-tracker/hits", "full", (*request).iocHits)
+	s.route("POST /api/ioc-tracker/hits/seen", "full", (*request).iocHitsSeen)
 	s.widgetRoutes()
 }
 func (q *request) setupAccount() {

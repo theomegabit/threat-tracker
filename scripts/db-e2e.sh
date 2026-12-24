@@ -721,7 +721,7 @@ WITH new_item AS (
   RETURNING id
 ), new_ioc AS (
   INSERT INTO tt.tracked_iocs (type, value_norm, added_by)
-  SELECT 'ip', '192.0.2.1', id FROM tt.users WHERE username = 'retention-e2e'
+  SELECT 'ipv4', '192.0.2.1', id FROM tt.users WHERE username = 'retention-e2e'
   RETURNING id
 )
 INSERT INTO tt.ioc_hits (tracked_ioc_id, kind, item_id)

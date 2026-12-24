@@ -771,7 +771,7 @@ func iocProviderIssues(p *IOCProviders) []Issue {
 	apiKey("virustotal", p.VirusTotal)
 	apiKey("hibp", p.HIBP)
 	apiKey("hybrid_analysis", p.HybridAnalysis)
-	return issues
+	return append(issues, extraIOCProviderIssues(p)...)
 }
 
 // llmIssues checks LLM providers, features, and the compatible private

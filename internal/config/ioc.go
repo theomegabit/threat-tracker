@@ -36,6 +36,11 @@ type IOCProviders struct {
 	HIBP             IOCProvider `yaml:"hibp" json:"hibp"`
 	Pulsedive        IOCProvider `yaml:"pulsedive" json:"pulsedive"`
 	HybridAnalysis   IOCProvider `yaml:"hybrid_analysis" json:"hybrid_analysis"`
+
+	// iocProvidersExtra holds providers that exist only in test builds
+	// (ioc_extra_e2e.go); it is empty in a real build, where an unknown
+	// provider key is refused like any other unknown key.
+	iocProvidersExtra `yaml:",inline"` //nolint:unused // empty in a real build; the e2e build adds the mock (ioc_extra_e2e.go)
 }
 
 // IOCProvider is the shared shape of every IOC lookup provider. A provider
