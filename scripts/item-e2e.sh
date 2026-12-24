@@ -153,7 +153,23 @@ sources:
     trust: 2
 watchlist:
   keywords: [ransomware]
+llm:
+  acknowledged_data_egress: true
+  providers:
+    anthropic:
+      enabled: true
+      api_key: file:///run/secrets/llm_anthropic_key
+      model: item-e2e-fixture
+      monthly_token_budget: 1
+  features:
+    summaries: {enabled: true, provider: anthropic, groups: all, min_sources: 2, daily_cap: 0}
 YAML
+# Item M carries a seeded LLM summary, and LLM output is shown only while its
+# feature is on (design §8.4), so summaries are on. The provider can never be
+# called: a 1-token monthly budget and a daily cap of 0 each stop the worker
+# before it sends. The key file is a fixture, not a credential.
+printf '%s' 'item-e2e-fixture-not-a-key' >"$scratch/secrets/llm_anthropic_key"
+chmod 0600 "$scratch/secrets/llm_anthropic_key"
 if (cd "$repo_root" && go run ./cmd/threattracker config validate >/dev/null 2>"$scratch/validate.log"); then pass 'the starting config is valid'; else fail 'the starting config is valid'; redact <"$scratch/validate.log" | head -n 10; exit 1; fi
 
 stack_up=1

@@ -376,10 +376,13 @@ usage_of() { sql "SELECT coalesce((SELECT $2 FROM tt.llm_usage WHERE provider = 
 # sets its switches and applies, so nothing runs before that.
 begin() { reset_state; seed || fail 'seed the items'; }
 
+# Logs of containers that are about to be replaced are kept in the scratch
+# directory (never shown) so the secret scan at the end covers them too.
 snap_logs() {
-  local c
+  local c l
   for c in worker web egress-proxy; do
-    docker logs "$(cid "$c")" >>"$scratch/$c.all" 2>&1
+    l=$(docker logs "$(cid "$c")" 2>&1)
+    printf '%s\n' "$l" >>"$scratch/$c.all"
   done
 }
 new_session() {
