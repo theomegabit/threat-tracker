@@ -26,8 +26,6 @@ export function defang(v: string): string {
   const colons = /^[0-9a-f]{0,4}(:[0-9a-f]{0,4}){2,}$/i.test(scheme) ? scheme.replace(/:/g, '[:]') : scheme
   return colons.replace(/\./g, '[.]').replace(/@/g, '[@]')
 }
-/** A provider's link is untrusted: only http(s) is ever made a link. */
-export const webUrl = (u: string | null) => (u !== null && /^https?:\/\//i.test(u) ? u : null)
 
 export async function downloadExport(ext: 'csv' | 'stix.json', query: string): Promise<boolean> {
   const response = await fetch(`/api/ioc-tracker/export.${ext}?${query}`, { credentials: 'same-origin' })

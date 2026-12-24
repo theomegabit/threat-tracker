@@ -50,8 +50,9 @@ function DurationInput({ id, label, value, onChange }: { id: string; label: stri
  * file that changed meanwhile is refused (409); the form keeps its edits and
  * says so.
  */
-export default function SectionForm({ section, title, intro, restartNote, onSaved }: { section: string; title: string; intro?: string; restartNote?: string; onSaved?: () => void }) {
-  const query = useQuery({ queryKey: [...SETTINGS_KEY, section], queryFn: () => api<SettingsData>(`settings/${section}`, 'GET', undefined, true) })
+export default function SectionForm({ section, title, intro, restartNote, onSaved, endpoint }: { section: string; title: string; intro?: string; restartNote?: string; onSaved?: () => void; endpoint?: string }) {
+  const url = endpoint ?? `settings/${section}`
+  const query = useQuery({ queryKey: [...SETTINGS_KEY, section], queryFn: () => api<SettingsData>(url, 'GET', undefined, true) })
   const data = query.data
   const [draft, setDraft] = useState<Draft | null>(null)
   const [message, setMessage] = useState(''), [busy, setBusy] = useState(false), [conflict, setConflict] = useState(false)
@@ -80,7 +81,7 @@ export default function SectionForm({ section, title, intro, restartNote, onSave
     for (const f of (data as SettingsData).fields) if (d[f.key] !== (saved as Draft)[f.key]) values[f.key] = valueOf(f, d[f.key])
     setBusy(true); setMessage(''); setProblems({}); setConflict(false)
     try {
-      const r = await api<{ status: string }>(`settings/${section}`, 'PUT', { base: baseHash, values })
+      const r = await api<{ status: string }>(url, 'PUT', { base: baseHash, values })
       setMessage(r.status === 'unchanged' ? 'Nothing to change.' : 'Saved')
       await queryClient.invalidateQueries({ queryKey: [...SETTINGS_KEY, section] })
       onSaved?.()

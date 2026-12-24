@@ -152,7 +152,7 @@ func runWeb(logger *slog.Logger) int {
 	authService.EnableIntegrations(configFile, writer)
 	authService.EnableSettings(configFile, writer)
 	authService.EnableItems(configFile)
-	if err := authService.EnableIOCTracker(configFile); err != nil {
+	if err := authService.EnableIOCTracker(configFile, writer); err != nil {
 		logger.Error("the IOC Tracker is not available", "err", err)
 	}
 	defer func() { stop(); <-authService.Done() }()

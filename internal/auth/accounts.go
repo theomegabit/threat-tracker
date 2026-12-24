@@ -77,6 +77,11 @@ func (s *Service) routes() {
 	s.route("GET /api/items/{id}/iocs.stix.json", "full", (*request).itemIOCsSTIX)
 	// IOC Tracker (design §8.6): submit, cross-reference, re-check requests, hits.
 	s.route("GET /api/ioc-tracker", "full", (*request).iocSummary)
+	s.route("GET /api/ioc-tracker/settings", "full", (*request).getIOCSettings)
+	s.route("PUT /api/ioc-tracker/settings", "full", (*request).putIOCSettings)
+	s.route("GET /api/ioc-tracker/providers", "full", (*request).listIOCProviders)
+	s.route("PUT /api/ioc-tracker/providers/{id}", "full", (*request).putIOCProvider)
+	s.route("POST /api/ioc-tracker/providers/{id}/test", "full", (*request).testIOCProvider)
 	s.route("POST /api/ioc-tracker/preview", "full", (*request).iocPreview)
 	s.route("GET /api/ioc-tracker/iocs", "full", (*request).iocList)
 	s.route("POST /api/ioc-tracker/iocs", "full", (*request).iocSubmit)

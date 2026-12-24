@@ -2,6 +2,6 @@
 
 package ioctrack
 
-// providers adds the mock of the end-to-end suite. It is compiled only with the
-// e2e build tag.
-func providers() []LookupProvider { return []LookupProvider{mockProvider{}} }
+// providers adds the mock of the end-to-end suite to the real ones. It is
+// compiled only with the e2e build tag.
+func providers() []LookupProvider { return append(realProviders(), mockProvider{}) }

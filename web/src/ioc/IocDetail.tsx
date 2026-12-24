@@ -5,7 +5,7 @@ import { broken } from '../item/broken'
 import { inApp, openIoc } from './route'
 import { openItem } from '../item/route'
 import { fmtTime } from '../widgets/data'
-import { defang, IOC_KEY, useIocRead, webUrl } from './data'
+import { defang, IOC_KEY, useIocRead } from './data'
 import { Flags } from './IocList'
 import TrackButton from './TrackButton'
 import type { Detail, Ioc, Lookup, Summary } from './types'
@@ -106,7 +106,7 @@ function Panel({ title, children }: { title: string; children: React.ReactNode }
 const Later = ({ title, text }: { title: string; text: string }) => <Panel title={title}><p className="muted" data-placeholder>Not available yet. {text}</p></Panel>
 
 function Reputation({ l }: { l: Lookup }) {
-  const link = webUrl(l.link)
+  const link = l.link !== null && /^https:\/\//i.test(l.link) ? l.link : null // a provider's page is https only
   return <div className="ioc-provider" data-provider={l.provider}>
     <h4>{l.provider} <span className="muted">checked {fmtTime(l.checked_at)}</span></h4>
     {l.error !== null ? <p className="error">The last lookup failed: {l.error}</p> : <>
@@ -163,8 +163,8 @@ export default function IocDetail({ id, summary }: { id: number; summary: Summar
       {latest.length === 0 ? <p className="muted">{ioc.share ? 'No lookup has been made yet. Only enabled lookup providers are asked.' : 'Not shared: nothing about it is sent to any provider.'}</p>
         : latest.map(l => <Reputation key={l.provider} l={l} />)}
     </Panel>
-    <Later title="Infrastructure" text="Registration data, certificates, passive DNS and open ports come with the lookup providers (#35)." />
-    {ioc.type === 'email' && <Later title="Breaches" text="Breach results come with the lookup providers (#35)." />}
+    <Panel title="Infrastructure"><p className="muted">Registration data, certificates and open ports are shown per provider under Reputation.</p></Panel>
+    {ioc.type === 'email' && <Panel title="Breaches"><p className="muted">Breach results are shown under Reputation (Have I Been Pwned).</p></Panel>}
     <Later title="Web mentions" text="Web mentions come with the web-search integration (#29)." />
     <Later title="Discussion" text="Searching discussion sites for indicators is not built yet." />
     <Panel title="History">

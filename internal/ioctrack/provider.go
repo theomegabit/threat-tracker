@@ -58,6 +58,8 @@ type Settings struct {
 	Enabled bool
 	// DailyCap is the most requests a UTC day (0 means none).
 	DailyCap int
+	// PerMinute is the most requests in any 60 seconds (0 means no such limit).
+	PerMinute int
 }
 
 // Call is what a Lookup gets.
@@ -70,6 +72,9 @@ type Call struct {
 	HTTP sources.Fetcher
 	// Secret resolves a secret reference the worker holds.
 	Secret func(config.SecretRef) (string, bool)
+	// placed holds every key LookupAuth put in a request of this call, so
+	// the result can be checked for it (echoed).
+	placed []string
 }
 
 // LookupProvider is one source of reputation and threat-intel for indicators
@@ -94,5 +99,5 @@ type LookupProvider interface {
 	Lookup(ctx context.Context, c *Call, ioc IOC) (Result, error)
 }
 
-// Registered returns the lookup providers of this build (none in a real build).
+// Registered returns the lookup providers of this build.
 func Registered() []LookupProvider { return providers() }

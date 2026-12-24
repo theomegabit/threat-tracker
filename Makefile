@@ -18,7 +18,7 @@ GO_BUILD := CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(V
 .PHONY: help web build lint image sbom scan noshell config-e2e compose-e2e \
         init up unlock down logs restart backup \
         config-validate config-show security-check require-compose \
-        journey-e2e db-e2e config-versions-e2e secrets-e2e sealed-e2e keychain-e2e egress-e2e sources-e2e ui-e2e item-e2e rotate-key extract-corpus extract-e2e enrich-e2e grouping-e2e widgets-e2e integrations-e2e discussion-e2e websearch-e2e llm-e2e ioc-e2e ioc-view-e2e settings-e2e refdata
+        journey-e2e db-e2e config-versions-e2e secrets-e2e sealed-e2e keychain-e2e egress-e2e sources-e2e ui-e2e item-e2e rotate-key extract-corpus extract-e2e enrich-e2e grouping-e2e widgets-e2e integrations-e2e discussion-e2e websearch-e2e llm-e2e ioc-e2e ioc-providers-e2e ioc-view-e2e settings-e2e refdata rdap-bootstrap
 
 help: ## Show this help
 	@echo "ThreatTracker targets:"
@@ -210,6 +210,9 @@ llm-e2e: ## Prove the AI/LLM providers and features end to end: a fixture for th
 ioc-e2e: ## Prove the IOC Tracker backend on the real stack: preview, submit, import and export, feed-mention hits, share-off zero calls, re-check changes, caps, roles, audit
 	./scripts/ioc-e2e.sh
 
+ioc-providers-e2e: ## Prove the IOC lookup providers: fifteen fake providers, keys only to their host, result mapping, caps and per-minute limits, zero calls when off or not shared, hostile answers, settings page, CSP
+	./scripts/ioc-providers-e2e.sh
+
 ioc-view-e2e: ## Prove the IOC Tracker view in a real browser: submit, list, detail panels, hits widget, Track from item detail, import and export, no indicator links, CSP
 	./scripts/ioc-view-e2e.sh
 
@@ -221,6 +224,14 @@ widgets-e2e: ## Prove the widget catalog in a real browser: numbers equal SQL, f
 
 refdata: ## Release only: rebuild the bundled reference data snapshot from upstream (needs the internet), print the review report for the PR; fails on a canary, shape or shrink failure
 	go run ./cmd/gen-refdata
+
+rdap-bootstrap: ## Refresh the embedded IANA RDAP bootstrap files (needs the internet); review the diff
+	set -euo pipefail; \
+	for f in dns ipv4 ipv6 asn; do \
+		curl --fail --silent --show-error --proto '=https' --max-time 60 -o internal/ioctrack/rdapdata/$$f.json.new https://data.iana.org/rdap/$$f.json; \
+		python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["services"]' internal/ioctrack/rdapdata/$$f.json.new; \
+		mv internal/ioctrack/rdapdata/$$f.json.new internal/ioctrack/rdapdata/$$f.json; \
+	done
 
 .PHONY: auth-e2e breached-verify breached-rebuild
 

@@ -26,7 +26,7 @@ func (mockProvider) Types() []string {
 
 func (mockProvider) Settings(cfg *config.Config) Settings {
 	m := cfg.IOCTracker.Providers.Mock
-	return Settings{Enabled: m.Enabled && m.Endpoint != "", DailyCap: m.DailyCap}
+	return Settings{Enabled: m.Enabled && m.Endpoint != "", DailyCap: m.DailyCap, PerMinute: m.PerMinute}
 }
 
 func (mockProvider) Lookup(ctx context.Context, c *Call, ioc IOC) (Result, error) {
