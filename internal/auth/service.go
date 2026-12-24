@@ -72,6 +72,7 @@ type Service struct {
 	integrations      *integrationAPI
 	settings          *settingsAPI
 	items             *itemAPI
+	iocs              *iocAPI
 	mux               *http.ServeMux
 	done              chan struct{}
 }

@@ -127,3 +127,8 @@ var fileExtCollidesTLD = wordSet(`sh py pl so`)
 // frameworkJS are product names written like "Node.js"; they are not files.
 var frameworkJS = wordSet(`node vue next react angular d3 three express ember backbone nuxt svelte alpine
 chart moment lodash underscore socket meteor electron nest koa hapi mocha jest bun deno p5 chart`)
+
+// PublicIP reports whether a is a globally routable unicast address: the test
+// the extractor applies to every address it keeps, exported so the IOC Tracker
+// can apply it again to what it is asked to track.
+func PublicIP(a netip.Addr) bool { return publicIP(a) }

@@ -13,6 +13,7 @@ import (
 	"github.com/theomegabit/threat-tracker/internal/extract"
 	"github.com/theomegabit/threat-tracker/internal/grouping"
 	"github.com/theomegabit/threat-tracker/internal/integrations"
+	"github.com/theomegabit/threat-tracker/internal/ioctrack"
 	"github.com/theomegabit/threat-tracker/internal/sources"
 )
 
@@ -62,6 +63,28 @@ func runSources(ctx context.Context, logger *slog.Logger, version string, pool *
 		mgr.Run(ctx)
 	}()
 	defer func() { <-integrationsDone }()
+	// The IOC Tracker: the cross-reference of tracked indicators with the items
+	// collected (local, no network) and the re-check scheduler. No lookup
+	// provider is registered in a real build; a shared, active, due indicator is
+	// looked up only through the egress client, one counted request at a time.
+	tracker := &ioctrack.Manager{
+		Pool:   pool,
+		Logger: logger,
+		HTTP:   client,
+		Config: func() *config.Config {
+			cfg, _ := watcher.Current()
+			return cfg
+		},
+		Secret:        vault.secret,
+		IntervalScale: scale,
+		Tick:          tick,
+	}
+	trackerDone := make(chan struct{})
+	go func() {
+		defer close(trackerDone)
+		tracker.Run(ctx)
+	}()
+	defer func() { <-trackerDone }()
 	enrichDone := make(chan struct{})
 	go func() {
 		defer close(enrichDone)
@@ -87,6 +110,7 @@ func runSources(ctx context.Context, logger *slog.Logger, version string, pool *
 		AfterStore: func(ctx context.Context, src config.Source, ids []int64) {
 			engine.AfterStore(ctx, src, ids)
 			groups.AfterStore(ctx, ids)
+			tracker.Sweep(ctx, ids)
 		},
 		TimeScale: scale,
 		Tick:      tick,

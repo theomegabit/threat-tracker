@@ -279,6 +279,19 @@ func (m *Manager) reserve(ctx context.Context, id string, limit int) bool {
 	return false
 }
 
+// Reserve counts one request against today's allowance of the state row id
+// before it is sent, exactly as an integration's own calls are counted (the
+// IOC lookup providers use it with ids of the form "ioc:<provider>"). It
+// reports whether the request may go out; a request that is not counted is
+// never sent. now is the clock (nil: the real one).
+func Reserve(ctx context.Context, pool *pgxpool.Pool, logger *slog.Logger, now func() time.Time, id string, limit int) bool {
+	if now == nil {
+		now = time.Now
+	}
+	m := &Manager{Pool: pool, Logger: logger, Now: now}
+	return m.reserve(ctx, id, limit)
+}
+
 // setError records the outcome of the last pass: the error category, or none.
 // What is stored is a fixed category (sources.Describe), never a server's text.
 func (m *Manager) setError(ctx context.Context, id string, err error) {
