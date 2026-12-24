@@ -13,10 +13,10 @@ export default function SignIn({ onSession }: { onSession: (s: Session) => void 
     setBusy(true); setError('')
     try { onSession(await assertPasskey(pending, 'signin/finish')) } catch (e) { setPending(null); setError((e as Error).message) } finally { setBusy(false) }
   }
-  return <section><h2>Sign in</h2>{pending ? <button disabled={busy} onClick={() => void finish()}>Use passkey</button> : <form onSubmit={e => { e.preventDefault(); void start(e.currentTarget) }}>
+  return <section><h2>Sign in</h2>{pending ? <button className="primary" disabled={busy} onClick={() => void finish()}>Use passkey</button> : <form className="auth-form" onSubmit={e => { e.preventDefault(); void start(e.currentTarget) }}>
     {!passkeyOnly && <label>Username <input name="username" autoComplete="username" required maxLength={64} /></label>}
-    <label><input type="checkbox" checked={passkeyOnly} onChange={e => setPasskeyOnly(e.target.checked)} />Passkey only</label>
+    <label className="auth-check"><input type="checkbox" checked={passkeyOnly} onChange={e => setPasskeyOnly(e.target.checked)} />Passkey only</label>
     {!passkeyOnly && <label>Password <input name="password" type="password" autoComplete="current-password" required maxLength={256} /></label>}
-    <button disabled={busy}>Continue</button></form>}{error && <p role="alert">{error}</p>}
+    <button className="primary" disabled={busy}>Continue</button></form>}{error && <p role="alert" className="error">{error}</p>}
   </section>
 }
