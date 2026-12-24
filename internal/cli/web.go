@@ -227,10 +227,11 @@ func runWeb(logger *slog.Logger) int {
 				return
 			}
 		}
-		// The item pages (/items, /items/{id}) and the settings pages
-		// (/settings, /settings/{page}) are routes of the single-page app: the
-		// browser loads the same index page and the app reads the URL.
-		if r.URL.Path == "/items" || strings.HasPrefix(r.URL.Path, "/items/") || r.URL.Path == "/settings" || strings.HasPrefix(r.URL.Path, "/settings/") {
+		// The item pages (/items, /items/{id}), the settings pages (/settings,
+		// /settings/{page}) and the IOC Tracker (/ioc-tracker, /ioc-tracker/{id})
+		// are routes of the single-page app: the browser loads the same index
+		// page and the app reads the URL.
+		if isAppRoute(r.URL.Path) {
 			page := r.Clone(r.Context())
 			page.URL.Path = "/"
 			files.ServeHTTP(w, page)
@@ -419,4 +420,14 @@ func logTLSError(logger *slog.Logger, err error) {
 	} else {
 		logger.Error("TLS certificate unavailable")
 	}
+}
+
+// isAppRoute says whether a path is a page of the single-page app.
+func isAppRoute(path string) bool {
+	for _, root := range []string{"/items", "/settings", "/ioc-tracker"} {
+		if path == root || strings.HasPrefix(path, root+"/") {
+			return true
+		}
+	}
+	return false
 }
