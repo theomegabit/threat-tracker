@@ -638,15 +638,23 @@ check 'the pause of one provider does not hold up another after a switch' chk_af
 # ── A SerpAPI request that fails on the network ───────────────────────────
 # drop_pass: SerpAPI answers by dropping the connection; wait (bounded, still
 # in drop mode) until the worker has recorded the failure, which on a slow
-# runner can come after any fixed wait.
+# runner can come after any fixed wait. A pass of the scenario before can
+# still be running and write its own error after begin's reset, so the error
+# is cleared once SerpAPI has been called (passes run one after another, so
+# that earlier pass has ended by then) and only an error written after that
+# counts.
+serp_calls() { fx_log | awk -v h="$(host_of serpapi)" '$2 == h' | wc -l | tr -d ' '; }
 drop_pass() {
   begin
   mode drop
   E_WEB=true PROVIDER=serpapi
   apply_config
+  serp_called() { [ "$(serp_calls)" -ge 1 ]; }
+  poll 40 serp_called || true
+  sql "UPDATE tt.integration_state SET last_error = NULL WHERE integration_id = 'websearch'" >/dev/null
   drop_recorded() { [ -n "$(state_error)" ]; }
   poll 40 drop_recorded || true
-  f_n=$(fx_log | awk -v h="$(host_of serpapi)" '$2 == h' | wc -l | tr -d ' ')
+  f_n=$(serp_calls)
 }
 scn_drop() {
   fresh_worker || return 1
