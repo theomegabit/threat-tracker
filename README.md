@@ -178,7 +178,7 @@ Requirements:
 
 - Docker with Compose (Docker Desktop or OrbStack on macOS).
 - [Go](https://go.dev/dl/) 1.27 or later. `make init` and the config commands run the `threattracker` command-line tool on your machine.
-- `git`, `make`, `bash` and `openssl`.
+- `git`, `make`, `bash`, `openssl`, `perl` and `curl`.
 - Internet access for the first build, which downloads base images and dependencies.
 
 You build the images from source on your own machine; Node.js is not needed. The first build takes several minutes.
@@ -232,7 +232,7 @@ If `tt` is then "command not found", add `~/.local/bin` to your `PATH`.
 | `tt status` | Shows the containers. |
 | `tt logs` | Follows the logs. |
 | `tt unlock` | Delivers the secrets again after a service restarted locked. |
-| `tt update` | On a clean `main` checkout, pulls the latest code; then rebuilds and restarts. |
+| `tt update` | Pulls the latest `main`, then rebuilds and restarts. Fails without changing anything if you are not on a clean `main` or the pull fails. |
 
 ### make targets
 

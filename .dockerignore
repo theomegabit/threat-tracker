@@ -21,6 +21,15 @@ backups/
 .env.*
 config/threattracker.yaml
 config/.history/
+# TLS certificates and private keys (server.tls.mode: files), and any other key
+# or environment file, wherever it was left.
+certs/
+**/*.key
+**/*.pem
+**/*.p12
+**/*.pfx
+**/*.keychain*
+**/.env*
 
 # Documentation is not read at build or run time (the data licence notice is NOTICE.txt, so it is kept)
 *.md
