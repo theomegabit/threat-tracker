@@ -385,6 +385,11 @@ push() { # service uid
   printf 'unlock: delivered to %s: %s\n' "$service" "${files[*]}"
 }
 
+# Published images: only a release version that matches this checkout. The last
+# thing before the first service starts.
+require_lock
+"$repo_root/scripts/check-release.sh"
+
 compose up -d --no-deps postgres egress-proxy
 push postgres 70
 wait_for 'postgres to be healthy' postgres is_healthy postgres

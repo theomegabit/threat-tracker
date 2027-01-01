@@ -1156,8 +1156,9 @@ jobs:
           path: trivy-report.txt
           if-no-files-found: warn
 
-  # Every published image is built for both platforms on every run, with the
-  # same attestations as a release, scanned, and never pushed. The app and proxy
+  # Every published image is built once for both platforms on every run, with its
+  # attestations, and scanned. The archive is kept: publish copies exactly that
+  # index to the registry, so nothing is rebuilt after the scan. The app and proxy
   # Dockerfiles cross-compile; only postgres runs a command for the target
   # platform, so only it gets QEMU.
   multiarch:
@@ -1195,13 +1196,15 @@ jobs:
       - name: Set up Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      - name: Build linux/amd64 and linux/arm64 (no push)
+      - name: Build linux/amd64 and linux/arm64 (the only build)
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.dockerfile }}
           platforms: linux/amd64,linux/arm64
           outputs: type=oci,dest=${{ runner.temp }}/image.tar
+          build-args: |
+            VERSION=${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || github.sha }}
           provenance: mode=max
           sbom: true
 
@@ -1215,69 +1218,134 @@ jobs:
           echo "platforms: ${got}"
           test "${got}" = "linux/amd64,linux/arm64"
 
-      - name: Export the files of both platforms
-        if: matrix.binaries != ''
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: ${{ matrix.context }}
-          file: ${{ matrix.dockerfile }}
-          platforms: linux/amd64,linux/arm64
-          outputs: type=local,dest=${{ runner.temp }}/rootfs
+      - name: Take each platform's image out of the archive
+        run: |
+          for arch in amd64 arm64; do
+            scripts/release-platform.sh "${RUNNER_TEMP}/image.tar" "${arch}" "${RUNNER_TEMP}/${arch}.tar" "scan/image:${arch}"
+          done
 
       - name: Check each binary is built for its platform
         if: matrix.binaries != ''
         env:
           BINARIES: ${{ matrix.binaries }}
         run: |
-          for binary in ${BINARIES}; do
-            amd=$(file -b "${RUNNER_TEMP}/rootfs/linux_amd64/${binary}")
-            arm=$(file -b "${RUNNER_TEMP}/rootfs/linux_arm64/${binary}")
-            printf '%s\n  amd64: %s\n  arm64: %s\n' "${binary}" "${amd}" "${arm}"
-            [[ ${amd} == *x86-64* ]]
-            [[ ${arm} == *aarch64* ]]
+          for arch in amd64 arm64; do
+            docker load --quiet --input "${RUNNER_TEMP}/${arch}.tar"
+            id=$(docker create --platform "linux/${arch}" "scan/image:${arch}")
+            for binary in ${BINARIES}; do
+              docker cp "${id}:/${binary}" "${RUNNER_TEMP}/${binary}-${arch}"
+              got=$(file -b "${RUNNER_TEMP}/${binary}-${arch}")
+              echo "${arch} ${binary}: ${got}"
+              case "${arch}" in
+                amd64) [[ ${got} == *x86-64* ]] ;;
+                arm64) [[ ${got} == *aarch64* ]] ;;
+              esac
+            done
+            docker rm "${id}"
           done
-
-      - name: Load the amd64 image for scanning
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: ${{ matrix.context }}
-          file: ${{ matrix.dockerfile }}
-          platforms: linux/amd64
-          load: true
-          tags: scan/${{ matrix.name }}:amd64
 
       - name: Scan the amd64 image with Trivy (gate)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: image
-          image-ref: scan/${{ matrix.name }}:amd64
+          input: ${{ runner.temp }}/amd64.tar
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: "1"
-
-      - name: Load the arm64 image for scanning
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: ${{ matrix.context }}
-          file: ${{ matrix.dockerfile }}
-          platforms: linux/arm64
-          load: true
-          tags: scan/${{ matrix.name }}:arm64
 
       - name: Scan the arm64 image with Trivy (gate)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: image
-          image-ref: scan/${{ matrix.name }}:arm64
+          input: ${{ runner.temp }}/arm64.tar
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: "1"
+
+      - name: Keep the scanned archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ matrix.name }}
+          path: ${{ runner.temp }}/image.tar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          overwrite: true
+
+  # The publish step, rehearsed on every run against a throwaway local registry:
+  # same archive, same script, and the digest must not change.
+  promote-rehearsal:
+    name: promote-rehearsal (${{ matrix.name }})
+    needs:
+      - multiarch
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        name: [app, postgres, egress-proxy]
+    services:
+      registry:
+        image: registry:3@sha256:b16f50434f3fc0f545c4b340b166b0d80f229c027859729bff1407396d006586
+        ports:
+          - 5000:5000
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Get the scanned archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-${{ matrix.name }}
+          path: ${{ runner.temp }}
+
+      - name: Promote to the local registry
+        env:
+          TT_PROMOTE_INSECURE: "1"
+          NAME: ${{ matrix.name }}
+        run: scripts/release-promote.sh "${RUNNER_TEMP}/image.tar" "localhost:5000/${NAME}:rehearsal" "localhost:5000/${NAME}:${GITHUB_SHA}"
+
+  # A database from the previous postgres base must open on the image that
+  # would be published, on both architectures, each on native hardware.
+  postgres-upgrade:
+    name: postgres-upgrade (${{ matrix.arch }})
+    needs:
+      - multiarch
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Get the scanned archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-postgres
+          path: ${{ runner.temp }}
+
+      - name: Upgrade a volume from the old base
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          scripts/release-platform.sh "${RUNNER_TEMP}/image.tar" "${ARCH}" "${RUNNER_TEMP}/platform.tar" "scan/postgres:${ARCH}"
+          docker load --quiet --input "${RUNNER_TEMP}/platform.tar"
+          scripts/postgres-upgrade-e2e.sh "scan/postgres:${ARCH}"
 
   publish:
     name: publish (${{ matrix.name }})
     needs:
       - image
       - multiarch
+      - promote-rehearsal
+      - postgres-upgrade
     # Only release tags (v*) publish. Branches, PRs and main build, scan and make an SBOM, but never push.
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
@@ -1292,37 +1360,30 @@ jobs:
         include:
           - name: app
             image: ghcr.io/theomegabit/threat-tracker
-            context: .
-            dockerfile: Dockerfile
           - name: postgres
             image: ghcr.io/theomegabit/threat-tracker-postgres
-            context: deploy/postgres
-            dockerfile: deploy/postgres/Dockerfile
-            qemu: true
           - name: egress-proxy
             image: ghcr.io/theomegabit/threat-tracker-egress-proxy
-            context: .
-            dockerfile: deploy/smokescreen/Dockerfile
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
+      - name: Ensure the tag is a release version
+        run: |
+          [[ ${GITHUB_REF_NAME} =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo "tag ${GITHUB_REF_NAME} is not vMAJOR.MINOR.PATCH"; exit 1; }
+
       - name: Ensure tag points to main
         run: |
           git fetch --no-tags origin main
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "tag ${GITHUB_REF_NAME} is not on main"; exit 1; }
 
-      - name: Set up QEMU (arm64)
-        if: matrix.qemu
-        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - name: Get the scanned archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          image: tonistiigi/binfmt:qemu-v10.2.3-68@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
-          platforms: arm64
-
-      - name: Set up Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+          name: release-${{ matrix.name }}
+          path: ${{ runner.temp }}
 
       - name: Log in to GHCR
         env:
@@ -1330,21 +1391,14 @@ jobs:
           GHCR_USER: ${{ github.actor }}
         run: echo "${GHCR_TOKEN}" | docker login "${REGISTRY}" --username "${GHCR_USER}" --password-stdin
 
-      - name: Build and push image
+      # No build here: this is the index that multiarch built and scanned.
+      - name: Push the scanned image
         id: push
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: ${{ matrix.context }}
-          file: ${{ matrix.dockerfile }}
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: |
-            ${{ matrix.image }}:${{ github.ref_name }}
-            ${{ matrix.image }}:${{ github.sha }}
-          build-args: |
-            VERSION=${{ github.ref_name }}
-          provenance: mode=max
-          sbom: true
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          digest=$(scripts/release-promote.sh "${RUNNER_TEMP}/image.tar" "${IMAGE}:${GITHUB_REF_NAME}" "${IMAGE}:${GITHUB_SHA}")
+          echo "digest=${digest}" >> "${GITHUB_OUTPUT}"
 
       - name: Install cosign
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
