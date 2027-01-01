@@ -1,0 +1,147 @@
+# Build one published image once for both platforms, scan both, and keep that
+# archive. Called by ci.yml once per image, so each image has its own outputs:
+# later jobs download exactly this artifact ID and check these digests.
+name: image-build
+
+on:
+  workflow_call:
+    inputs:
+      name:
+        type: string
+        required: true
+      context:
+        type: string
+        required: true
+      dockerfile:
+        type: string
+        required: true
+      binaries:
+        description: Go binaries in the image root whose architecture is checked
+        type: string
+        default: ""
+      qemu:
+        description: Set when the Dockerfile runs a command for the target platform
+        type: boolean
+        default: false
+    outputs:
+      artifact_id:
+        value: ${{ jobs.build.outputs.artifact_id }}
+      archive_sha256:
+        value: ${{ jobs.build.outputs.archive_sha256 }}
+      index_digest:
+        value: ${{ jobs.build.outputs.index_digest }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build-and-scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      archive_sha256: ${{ steps.digests.outputs.sha256 }}
+      index_digest: ${{ steps.digests.outputs.index }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up QEMU (arm64)
+        if: inputs.qemu
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          image: tonistiigi/binfmt:qemu-v10.2.3-68@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+          platforms: arm64
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build linux/amd64 and linux/arm64 (the only build)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ inputs.context }}
+          file: ${{ inputs.dockerfile }}
+          platforms: linux/amd64,linux/arm64
+          outputs: type=oci,dest=${{ runner.temp }}/image.tar
+          build-args: |
+            VERSION=${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || github.sha }}
+          provenance: mode=max
+          sbom: true
+
+      # Taken before anything reads the archive; checked again before upload.
+      - name: Record the archive and index digests
+        id: digests
+        run: |
+          echo "sha256=$(sha256sum "${RUNNER_TEMP}/image.tar" | cut -d' ' -f1)" >> "${GITHUB_OUTPUT}"
+          echo "index=$(tar -xOf "${RUNNER_TEMP}/image.tar" index.json | jq -er '.manifests[0].digest')" >> "${GITHUB_OUTPUT}"
+
+      - name: Check the image index has both platforms
+        run: |
+          mkdir "${RUNNER_TEMP}/oci"
+          tar -xf "${RUNNER_TEMP}/image.tar" -C "${RUNNER_TEMP}/oci"
+          cd "${RUNNER_TEMP}/oci"
+          digest=$(jq -r '.manifests[0].digest' index.json)
+          got=$(jq -r '.manifests[].platform | select(.os != "unknown") | .os + "/" + .architecture' "blobs/${digest/://}" | sort | paste -sd, -)
+          echo "platforms: ${got}"
+          test "${got}" = "linux/amd64,linux/arm64"
+
+      - name: Take each platform's image out of the archive
+        run: |
+          for arch in amd64 arm64; do
+            scripts/release-platform.sh "${RUNNER_TEMP}/image.tar" "${arch}" "${RUNNER_TEMP}/${arch}.tar" "scan/image:${arch}"
+          done
+
+      - name: Check each binary is built for its platform
+        if: inputs.binaries != ''
+        env:
+          BINARIES: ${{ inputs.binaries }}
+        run: |
+          for arch in amd64 arm64; do
+            docker load --quiet --input "${RUNNER_TEMP}/${arch}.tar"
+            id=$(docker create --platform "linux/${arch}" "scan/image:${arch}")
+            for binary in ${BINARIES}; do
+              docker cp "${id}:/${binary}" "${RUNNER_TEMP}/${binary}-${arch}"
+              got=$(file -b "${RUNNER_TEMP}/${binary}-${arch}")
+              echo "${arch} ${binary}: ${got}"
+              case "${arch}" in
+                amd64) [[ ${got} == *x86-64* ]] ;;
+                arm64) [[ ${got} == *aarch64* ]] ;;
+              esac
+            done
+            docker rm "${id}"
+          done
+
+      - name: Scan the amd64 image with Trivy (gate)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          input: ${{ runner.temp }}/amd64.tar
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: Scan the arm64 image with Trivy (gate)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          input: ${{ runner.temp }}/arm64.tar
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: Check the archive is unchanged after the scans
+        env:
+          SHA256: ${{ steps.digests.outputs.sha256 }}
+          INDEX: ${{ steps.digests.outputs.index }}
+        run: scripts/release-verify.sh "${RUNNER_TEMP}/image.tar" "${SHA256}" "${INDEX}"
+
+      - name: Keep the scanned archive
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ inputs.name }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/image.tar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

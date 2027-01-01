@@ -1,17 +1,19 @@
 #!/usr/bin/env bash
 # Copy a release archive to a registry exactly as it is: the same image index,
-# so the digest that was scanned is the digest that is tagged and signed.
+# so the digest that was scanned is the digest that is tagged and signed. The
+# archive must match the scan job's values before anything is pushed.
 #
-# Usage: release-promote.sh ARCHIVE REF...   (REF is registry/name:tag)
+# Usage: release-promote.sh ARCHIVE ARCHIVE_SHA256 INDEX_DIGEST REF...
+#   (REF is registry/name:tag)
 #   prints the index digest on stdout. Needs skopeo and jq.
 #   TT_PROMOTE_INSECURE=1 allows a plain HTTP registry (the local rehearsal).
 set -euo pipefail
 
-archive=$1
-shift
+archive=$1 sha=$2 digest=$3
+shift 3
 [ "$#" -gt 0 ] || { echo "release-promote: no destination" >&2; exit 2; }
 
-digest=$(tar -xOf "$archive" index.json | jq -er '.manifests[0].digest')
+"$(dirname -- "${BASH_SOURCE[0]}")/release-verify.sh" "$archive" "$sha" "$digest"
 copy_tls=() inspect_tls=()
 if [ "${TT_PROMOTE_INSECURE:-}" = 1 ]; then
   copy_tls=(--dest-tls-verify=false) inspect_tls=(--tls-verify=false)
