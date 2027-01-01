@@ -18,7 +18,9 @@
 #            their SQL when piped to psql as restore once did. The source file is
 #            swapped mid-run and the restore still uses its own copy; without the
 #            copy it does not. `make init` refuses the config without its key.
-#   make     FILE='$(shell ...)' is not expanded, and is by the old recipe.
+#   make     FILE='$(shell ...)' is not expanded, from the command line or the
+#            environment, nor is another variable; without the protections they
+#            are.
 #   secrets  a `docker` shim on PATH records every docker command line: no secret
 #            may appear there or in the scripts' output.
 #
@@ -603,16 +605,30 @@ check 'the worker was restarted by the restore' [ "$(started_at worker)" != "$wo
 check 'the restarted worker opens the sealed value' poll 30 worker_opened
 
 # ── FILE is taken as typed ────────────────────────────────────────────────
-marker=$scratch/expanded
-literal="\$(shell touch $marker)"
-check 'make does not expand FILE from the command line' refused "$literal" 'is not a readable file'
-FILE=$literal make -s -C "$repo_root" restore </dev/null >"$scratch/env.log" 2>&1
-check 'nor from the environment' [ ! -e "$marker" ]
+# GNU make 3.81 (macOS) and 4.x (Linux) export variables differently, so each
+# source of a value has its own marker.
+ran=$scratch/ran
+mkdir -p "$ran"
+# literal NAME: a value that creates $ran/NAME if anything expands it.
+# shellcheck disable=SC2016 # the Make function is literal text
+literal() { printf '$(shell touch %s)' "$ran/$1"; }
+check 'FILE from the command line reaches restore as typed' refused "$(literal cmdline)" 'is not a readable file'
+check 'and make does not expand it' [ ! -e "$ran/cmdline" ]
+FILE=$(literal env) make -s -C "$repo_root" restore </dev/null >"$scratch/env.log" 2>&1
+check 'nor a FILE from the environment' [ ! -e "$ran/env" ]
+make -s -C "$repo_root" restore FILE="$scratch/none" TT_BACKUP_DIR="$(literal other)" </dev/null >"$scratch/env.log" 2>&1
+check 'nor another variable on the command line' [ ! -e "$ran/other" ]
+VERSION=$(literal version) make -s -C "$repo_root" restore FILE="$scratch/none" </dev/null >"$scratch/env.log" 2>&1
+check 'nor a VERSION from the environment' [ ! -e "$ran/version" ]
+# Without the two protections: the line for command-line variables, and the
+# recipe passing FILE unexpanded.
 # shellcheck disable=SC2016 # the patterns are literal text
-sed -e 's/^unexport FILE$//' -e 's/^restore: export TT_RESTORE_FILE.*$//' -e 's/"\$\$TT_RESTORE_FILE"/"$${FILE:-}"/' "$repo_root/Makefile" >"$scratch/Makefile.broken"
-make -s -C "$repo_root" -f "$scratch/Makefile.broken" restore FILE="$literal" </dev/null >"$scratch/broken-make.log" 2>&1
+sed -e '/^\$(foreach v,/d' -e 's/^unexport FILE$//' -e 's/^restore: export TT_RESTORE_FILE.*$//' -e 's/"\$\$TT_RESTORE_FILE"/"$${FILE:-}"/' "$repo_root/Makefile" >"$scratch/Makefile.broken"
+make -s -C "$repo_root" -f "$scratch/Makefile.broken" restore FILE="$(literal broken)" </dev/null >"$scratch/broken-make.log" 2>&1
 # shellcheck disable=SC2016 # the patterns are literal text
-check 'negative: the recipe that passed $FILE directly runs the command in it' [ -e "$marker" ]
+check 'negative: the recipe that passed $FILE directly runs the command in it' [ -e "$ran/broken" ]
+make -s -C "$repo_root" -f "$scratch/Makefile.broken" restore FILE="$scratch/none" TT_BACKUP_DIR="$(literal broken-other)" </dev/null >"$scratch/broken-make.log" 2>&1
+check 'negative: and one in another command-line variable' [ -e "$ran/broken-other" ]
 
 # ── No password on a command line or in output ────────────────────────────
 outputs=("$argv_log" "$scratch/backup.log" "$scratch/shim.log" "$scratch/dir.log" "$scratch/swap.log" "$scratch/restore-all.log" "$scratch/restore-ok.log")

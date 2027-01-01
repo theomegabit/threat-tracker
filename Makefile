@@ -6,6 +6,14 @@
 # either chains its commands with `&&` or sets `set -euo pipefail` itself, so
 # a failure always fails the target on 3.81 and 4.x alike.
 
+# A variable given on the command line is taken as typed, so that
+# FILE='$(shell ...)' or TT_BACKUP_DIR='$(...)' never runs. Make would expand it
+# when it exports it to a recipe: each is replaced by its unexpanded text (and
+# still exported), and GNU make 4.4 must not copy the original into MAKEFLAGS.
+# This comes first, before anything can expand a variable.
+$(foreach v,$(filter-out .% MAKE%,$(.VARIABLES)),$(if $(filter command line,$(origin $v)),$(eval override $v := $$(value $v))$(eval export $v)))
+MAKEOVERRIDES :=
+
 SHELL := /usr/bin/env bash
 .SHELLFLAGS := -eu -o pipefail -c
 .DEFAULT_GOAL := help
@@ -13,7 +21,9 @@ SHELL := /usr/bin/env bash
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo 0.0.0-dev)
 IMAGE ?= ghcr.io/theomegabit/threat-tracker
 
-GO_BUILD := CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(VERSION)" -o bin/threattracker ./cmd/threattracker
+# Lazy (=), so that reading this file never expands a VERSION from the
+# environment: only a build does.
+GO_BUILD = CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(VERSION)" -o bin/threattracker ./cmd/threattracker
 
 .PHONY: help web build lint image sbom scan noshell config-e2e compose-e2e \
         init up unlock down logs restart backup restore backup-e2e \
@@ -126,9 +136,8 @@ restart: require-compose ## Restart the stack
 backup: require-compose ## Dump the database to ./backups (sensitive; see README, Backup and restore)
 	@./scripts/backup.sh
 
-# FILE must reach the script as typed. Make expands a command-line variable when
-# it exports it, so FILE='$$(shell ...)' would run: do not export it, and pass
-# its unexpanded text instead.
+# FILE must reach the script as typed, also when it comes from the environment:
+# do not export it, and pass its unexpanded text instead.
 unexport FILE
 restore: export TT_RESTORE_FILE = $(value FILE)
 restore: require-compose ## Replace the stored data with a dump: make restore FILE=backups/<name>.dump
