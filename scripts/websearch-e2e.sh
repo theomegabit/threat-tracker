@@ -770,10 +770,11 @@ scn_off_broken() {
   off_calls=$(fx_count)
 }
 # The broken worker is already running: no fresh_worker here.
+# Read while the fixture still drops: the next successful pass clears last_error.
 scn_drop_broken() {
   drop_pass
-  mode normal
   drop_keyed=$(sql "SELECT count(*) FROM tt.integration_state s WHERE row_to_json(s)::text LIKE '%SPKEY-%'")
+  mode normal
 }
 expect_leak int-disabled 'with the toggle ignored a switched-off web search still searches' scn_off_broken leak_disabled
 expect_leak int-nocap 'with the cap check removed a cap of 6 lets more than 6 requests go out' scn_cap leak_cap
