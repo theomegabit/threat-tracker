@@ -202,8 +202,13 @@ func runWeb(logger *slog.Logger) int {
 	}()
 
 	dist, err := fs.Sub(web.Dist, "dist")
+	if err == nil {
+		// Host builds made before `make web` embed only a placeholder
+		// (scripts/init.sh): never serve that.
+		_, err = fs.Stat(dist, "index.html")
+	}
 	if err != nil {
-		logger.Error("embedded web assets are missing", "err", err)
+		logger.Error("embedded web assets are missing: run `make web` before building", "err", err)
 		return 1
 	}
 

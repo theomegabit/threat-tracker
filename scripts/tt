@@ -1,0 +1,136 @@
+#!/usr/bin/env bash
+# tt: start, stop or check your ThreatTracker stack with one word, from any directory.
+#   tt          start it (first time: create the startup secrets), then open the dashboard
+#   tt stop     stop it (data is kept)
+#   tt logs     follow the logs
+#   tt status   show the containers
+#   tt unlock   deliver secrets again after a service restarted locked
+#   tt update   get the latest code, rebuild and restart (data is kept)
+# Set TT_NO_OPEN=1 to keep it from opening a browser.
+set -euo pipefail
+
+# The repository is the parent of the directory this file really lives in, so a
+# symlink from anywhere on PATH works.
+self=${BASH_SOURCE[0]}
+while [ -L "$self" ]; do
+  dir=$(cd -P -- "$(dirname -- "$self")" && pwd)
+  self=$(readlink "$self")
+  case $self in /*) ;; *) self=$dir/$self ;; esac
+done
+repo=$(cd -P -- "$(dirname -- "$self")/.." && pwd)
+# TT_CONFIG is read by the make targets too; keep a relative one pointing at the
+# same file after the cd.
+case ${TT_CONFIG:-} in
+  '' | /*) ;;
+  *) export TT_CONFIG="$PWD/$TT_CONFIG" ;;
+esac
+cd "$repo"
+config=${TT_CONFIG:-config/threattracker.yaml}
+
+die() { echo "tt: $*" >&2; exit 1; }
+
+usage() { sed -n '2,8p' "$repo/scripts/tt" | sed 's/^# \{0,1\}//'; }
+
+cmd=${1:-up}
+case $cmd in
+  stop | down) exec make down ;;
+  logs)        exec make logs ;;
+  unlock)      exec make unlock ;;
+  help | -h | --help) usage; exit 0 ;;
+  status | up | start | update) ;;
+  *) usage >&2; exit 1 ;;
+esac
+
+# Compose needs the published address and port (make up reads them the same way).
+read_bind() {
+  local bind
+  bind=$(./scripts/read-bind.sh)
+  export TT_BIND_ADDR=${bind% *} TT_PORT=${bind#* }
+}
+read_bind
+[ "$cmd" != status ] || exec docker compose ps
+
+# An update that cannot get the new code must fail, not rebuild what is here.
+if [ "$cmd" = update ]; then
+  [ "$(git branch --show-current)" = main ] || die "update needs the main branch; nothing was changed (make up rebuilds the current code)"
+  [ -z "$(git status --porcelain)" ] || die "update needs a clean checkout; nothing was changed (see git status)"
+  git pull --ff-only || die "could not update main; nothing was rebuilt"
+  read_bind
+fi
+
+# The effective config, normalised by the CLI, so quoting and layout in the
+# file do not matter.
+effective() { # section key
+  printf '%s\n' "$shown" | sed -n "/^$1:/,/^[^ ]/s/^  $2: *//p" | head -n 1 | tr -d "\"'"
+}
+show_config() {
+  shown=$(make -s --no-print-directory config-show) || die "cannot read $config; run: make config-validate"
+}
+has_key() { [[ $(effective secrets sealing_public_key) =~ ^x25519:[A-Za-z0-9+/=]{20,}$ ]]; }
+stored_passwords() { [ -s "${TT_SECRETS_STORE:-secrets}/db_postgres_password" ]; }
+
+# First run only. An install that has its sealing key is never initialised again,
+# and its provider is never changed.
+if [ ! -f "$config" ]; then
+  [ -z "${TT_CONFIG:-}" ] || die "TT_CONFIG names a file that does not exist: $config"
+  ! stored_passwords || die "there are secrets but no $config; run make init and choose the provider you used"
+  if [ "$(uname -s)" = Darwin ]; then
+    export TT_SECRETS_PROVIDER="${TT_SECRETS_PROVIDER:-keychain}"
+  fi
+  echo "First run: creating the startup secrets"
+  make init
+  show_config
+else
+  show_config
+  if ! has_key; then
+    provider=$(effective secrets provider)
+    [ "${TT_SECRETS_PROVIDER:-$provider}" = "$provider" ] ||
+      die "$config says secrets.provider $provider but TT_SECRETS_PROVIDER is $TT_SECRETS_PROVIDER; run make init yourself to change it"
+    if [ "$provider" = keychain ] && stored_passwords; then
+      die "there are secrets in files but $config says keychain; run make init and choose"
+    fi
+    echo "First run: creating the startup secrets ($provider)"
+    TT_SECRETS_PROVIDER=$provider make init
+    show_config
+  fi
+fi
+
+# Start the stack unless the four long-running services are already healthy
+# (migrate runs once and exits).
+healthy=$(docker compose ps --format '{{.Service}} {{.Health}}' 2>/dev/null | grep -cE '^(web|worker|postgres|egress-proxy) healthy$' || true)
+if [ "$healthy" -lt 4 ] || [ "$cmd" = update ]; then
+  make up
+fi
+
+# The browser must use server.hostname: sign-in refuses any other origin.
+host=$(effective server hostname)
+url="https://${host:-localhost}:$TT_PORT"
+echo "ThreatTracker is running at $url"
+
+# The setup token is shown only while web says no account exists yet.
+local_addr=$TT_BIND_ADDR
+case $local_addr in
+  0.0.0.0) local_addr=127.0.0.1 ;;
+  ::) local_addr='[::1]' ;;
+  *:*) local_addr="[$local_addr]" ;;
+esac
+# -k: only a yes/no is read, from this machine, and the certificate may be self-signed.
+session=$(curl -gksS --max-time 10 "https://$local_addr:$TT_PORT/api/session" 2>/dev/null || true)
+if [[ $session == *'"setup":true'* ]]; then
+  line=$(docker compose logs web 2>/dev/null | grep '"setup_token":"' | tail -n 1 || true)
+  token=$(printf '%s' "$line" | sed -n 's/.*"setup_token":"\([^"]*\)".*/\1/p')
+  expires=$(printf '%s' "$line" | sed -n 's/.*"expires_at":"\([0-9T:-]\{19\}\).*/\1/p')
+  if [ -n "$token" ] && [[ $expires > $(date -u +%Y-%m-%dT%H:%M:%S) ]]; then
+    echo "Setup token (valid until $expires UTC): $token"
+  else
+    echo "No account yet and the setup token has expired: run tt stop, then tt, for a new one."
+  fi
+fi
+
+if [ -z "${TT_NO_OPEN:-}" ]; then
+  if command -v open >/dev/null 2>&1; then
+    open "$url"
+  elif command -v xdg-open >/dev/null 2>&1; then
+    xdg-open "$url" >/dev/null 2>&1 || true
+  fi
+fi

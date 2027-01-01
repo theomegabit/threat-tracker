@@ -114,23 +114,32 @@ rotate-key: ## Replace the value sealing key and re-seal every sealed value (sto
 unlock: require-compose ## Deliver startup secrets again (after a restart left a service locked)
 	./scripts/unlock.sh
 
+# compose.yaml cannot be parsed without the published address and port, so the
+# plain compose commands take them from the config file, as `make up` does.
+COMPOSE = bind=$$(./scripts/read-bind.sh) && set -- $$bind && [ "$$\#" -eq 2 ] && TT_BIND_ADDR="$$1" TT_PORT="$$2" docker compose
+
 down: require-compose ## Stop the stack
-	docker compose down
+	$(COMPOSE) down
 
 logs: require-compose ## Follow service logs
-	docker compose logs --follow --tail=200
+	$(COMPOSE) logs --follow --tail=200
 
-restart: require-compose ## Restart the stack
-	docker compose restart
+restart: require-compose ## Restart the containers (they come back locked: run make unlock)
+	$(COMPOSE) restart
 
 backup: ## Dump the database to ./backups (later card)
 	@echo "backup: arrives in P1 (DB card)" >&2; exit 1
 
-config-validate: ## Check config/threattracker.yaml
+# The host CLI does not compile without web/dist (web/embed.go); the web role
+# refuses to start on this placeholder.
+web-placeholder:
+	@[ -e web/dist ] || { mkdir -p web/dist && : >web/dist/placeholder; }
+
+config-validate: web-placeholder ## Check config/threattracker.yaml
 	@if [ -x bin/threattracker ]; then exec bin/threattracker config validate; fi; \
 	exec go run ./cmd/threattracker config validate
 
-config-show: ## Print the effective config, secrets as references
+config-show: web-placeholder ## Print the effective config, secrets as references
 	@if [ -x bin/threattracker ]; then exec bin/threattracker config show; fi; \
 	exec go run ./cmd/threattracker config show
 

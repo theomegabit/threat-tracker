@@ -76,6 +76,14 @@ if provider_not_ready "$provider_value" init; then
   exit 2
 fi
 
+# A fresh clone has no built front end, and web/embed.go does not compile without
+# web/dist. The host CLI serves no pages, so an empty placeholder is enough
+# (web/dist is git-ignored and `make web` replaces it).
+if [ ! -e "$repo_root/web/dist" ]; then
+  mkdir -p "$repo_root/web/dist"
+  : >"$repo_root/web/dist/placeholder"
+fi
+
 # Run the threattracker CLI: the built binary when there is one, otherwise from
 # source (the same rule the Makefile's config targets use).
 tt() {
