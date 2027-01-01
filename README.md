@@ -2,7 +2,7 @@
 
 **Your own threat-intelligence newsroom.** ThreatTracker watches the security news and data sources you choose, merges duplicate stories into single threats, pulls out what a researcher needs, and shows it all on a dashboard you arrange yourself. It runs on your own machine in Docker.
 
-> **Status: pre-alpha, in development.** There is no release yet. Commands and options shown here are the planned interface and may change before the first release.
+> **Status: early.** [v0.1.0](https://github.com/theomegabit/threat-tracker/releases/tag/v0.1.0) is the first release, and `main` has moved on since. Commands and settings may still change. The [quick start](#quick-start) builds from source.
 
 ---
 
@@ -25,9 +25,13 @@ A self-hosted web app for security researchers, threat-intel analysts and SOC te
 - [Features](#features)
 - [How it works](#how-it-works)
 - [Security model](#security-model)
-- [Quick start (planned)](#quick-start-planned)
+- [Quick start](#quick-start)
+- [Everyday commands](#everyday-commands)
 - [Secrets](#secrets)
 - [Configuration](#configuration)
+- [TLS with mkcert](#tls-with-mkcert)
+- [Access over a VPN](#access-over-a-vpn)
+- [Backup, restore and upgrade](#backup-restore-and-upgrade)
 - [Sources](#sources)
 - [Integrations](#integrations)
 - [AI / LLM providers](#ai--llm-providers)
@@ -71,7 +75,7 @@ A self-hosted web app for security researchers, threat-intel analysts and SOC te
   - Light, dark and auto themes.
   - Preset tab layouts to start from.
 - **One config file.** Every setting, including your dashboard layout, lives in a single YAML file. Edit it in the UI or by hand; both stay in sync.
-- **Your choice of secret storage.** The macOS Keychain (default on macOS), 1Password, encrypted values in the config file, or plain files.
+- **Your choice of secret storage.** The macOS Keychain (default on macOS), encrypted values in the config file, or plain files. 1Password is not built yet.
 - **Optional AI summaries.** Bring your own key for Anthropic, OpenAI, xAI (Grok), Google Gemini or any OpenAI-compatible endpoint (including a local Ollama). Off by default.
 - **Secure by default.** Built to be safe even if exposed:
   - one published port, bound to localhost
@@ -168,36 +172,90 @@ ThreatTracker is meant to run on a laptop or behind a VPN, but it is built as if
 - **Audit log.** An append-only record of sign-ins, configuration changes, secret changes and exports.
 - **Supply chain.** Images are pinned by digest, scanned in CI, shipped with an SBOM, and signed with cosign.
 
-## Quick start (planned)
+## Quick start
 
-Requirements: Docker (Docker Desktop on macOS works), `make`, and whichever secret store you pick (for example the 1Password CLI, `op`).
+Requirements:
 
-Platforms: tested on macOS. Linux, and Windows through WSL2 (run the `make` commands inside WSL2's Ubuntu), are planned but not yet tested end to end. The macOS Keychain secret store works only on macOS.
+- Docker with Compose (Docker Desktop or OrbStack on macOS).
+- [Go](https://go.dev/dl/) 1.27 or later. `make init` and the config commands run the `threattracker` command-line tool on your machine.
+- `git`, `make`, `bash`, `openssl`, `perl` and `curl`.
+- Internet access for the first build, which downloads base images and dependencies.
+
+You build the images from source on your own machine; Node.js is not needed. The first build takes several minutes.
+
+Platforms: tested on macOS (Apple silicon, OrbStack). Linux, and Windows through WSL2, are not tested with these steps; on Linux see the file permission notes in [config/README.md](config/README.md#file-access-in-the-containers).
 
 ```bash
 git clone https://github.com/theomegabit/threat-tracker.git
 cd threat-tracker
-make init      # asks where to keep secrets and creates the startup secrets
-make up        # starts the stack and prints the one-time setup URL
+./scripts/tt
 ```
 
-Open `https://localhost:8443`, enter the setup token from the log, and create your account. Register a passkey. Then the first-run wizard offers to turn on the free built-in sources and a starter pack of feeds.
+`scripts/tt` creates the startup secrets on the first run (on macOS in the Keychain, elsewhere it asks), builds and starts the stack, prints the address and a one-time **setup token**, and opens your browser.
 
-Other commands:
+1. Open `https://localhost:8443`. The certificate is self-signed, so your browser warns you: continue past the warning, or set up [mkcert](#tls-with-mkcert) first. If your browser refuses to register a passkey, use mkcert.
+2. Paste the setup token, choose a username and a password of at least 12 characters, then register a passkey.
+3. Read the "Where your secrets live" step and click **Continue**. You are on the dashboard.
+4. It is empty because every source ships disabled. Turn on the ones you want under **Settings → Sources**.
+
+If you will reach ThreatTracker by another name (over a VPN, for example), set that up **before** step 2: [passkeys are tied to the hostname](#access-over-a-vpn).
+
+Without `tt`, or to pick a secret store yourself:
 
 ```bash
-make unlock            # deliver startup secrets again after a service restarted locked
-make logs              # follow service logs
-make config-validate   # check config/threattracker.yaml
-make backup            # dump the database to ./backups/
-make down              # stop everything
+make init                        # asks where to keep secrets and creates them
+make up                          # builds and starts the stack, then returns
+make logs | grep setup_token     # shows the setup token; press Ctrl-C afterwards
 ```
 
-To reach it over a VPN, set `server.bind_addr` to your VPN interface address and `server.hostname` to the name you will use (passkeys are tied to that hostname), then run `make up` again.
+The token expires after one hour. Until the first account exists, `make down && make up` gives a new one.
+
+**One install per machine.** The Compose project name, the image names, the database volume and the default Keychain service are fixed, so a second clone on the same machine would share them with the first.
+
+## Everyday commands
+
+### The `tt` launcher
+
+Link it into a directory on your `PATH` to use it from anywhere. From the repository root:
+
+```bash
+mkdir -p ~/.local/bin
+ln -s "$PWD/scripts/tt" ~/.local/bin/tt
+```
+
+If `tt` is then "command not found", add `~/.local/bin` to your `PATH`.
+
+| Command | Does |
+|---|---|
+| `tt` | Starts the stack if it is not healthy (first time: creates the secrets) and opens the dashboard. `TT_NO_OPEN=1 tt` does not open a browser. |
+| `tt stop` | Stops it. Your data is kept. |
+| `tt status` | Shows the containers. |
+| `tt logs` | Follows the logs. |
+| `tt unlock` | Delivers the secrets again after a service restarted locked. |
+| `tt update` | Pulls the latest `main`, then rebuilds and restarts. Fails without changing anything if you are not on a clean `main` or the pull fails. |
+
+### make targets
+
+```bash
+make up                # build and start, or apply an update
+make down              # stop everything (data is kept)
+make logs              # follow service logs
+make restart           # restart the containers; they come back locked
+make unlock            # deliver startup secrets again
+make config-validate   # check config/threattracker.yaml
+make config-show       # print the effective config, secrets as references
+make backup            # dump the database to ./backups
+make restore FILE=...  # replace all data with a dump
+make help              # list every target
+```
+
+**Locked services.** Secrets are held only in memory. After a restart of Docker, your machine or a container, the services that need secrets report *locked*: run `tt unlock` (or `make unlock`).
+
+The release images on GHCR (`ghcr.io/theomegabit/threat-tracker`, currently `linux/amd64` only) are not used by the quick start. See [docs/releasing.md](docs/releasing.md) for how to verify one.
 
 ## Secrets
 
-`make init` asks where secrets should live, and the first-run wizard lets you test or change the choice:
+`make init` asks where secrets should live:
 
 ```
 Where should ThreatTracker keep secrets?
@@ -207,13 +265,49 @@ Where should ThreatTracker keep secrets?
   4) Plain files in ./secrets (least secure; for testing)
 ```
 
-Where there is no Keychain (Linux, Windows), the default is 3 and choosing 1 stops with a clear message. AWS Secrets Manager is not supported: a `secrets.provider: aws-sm`, an `aws-sm://` reference or an old `aws_sm:` block fails validation and says so.
+Where there is no Keychain (Linux, Windows), the default is 3 and choosing 1 stops with a clear message. To skip the question, set `TT_SECRETS_PROVIDER` to `keychain`, `sealed` or `file`.
+
+What is not available:
+
+- **1Password is not built.** Choosing 2 stops with "not implemented yet", and although an `op://` reference passes validation, nothing reads it. There is no service account to set up yet.
+- **AWS Secrets Manager is not supported** (AWS work is parked): a `secrets.provider: aws-sm`, an `aws-sm://` reference or an old `aws_sm:` block fails validation and says so.
+
+### Walkthrough: macOS Keychain
+
+1. Run `make init` and press Enter (or just run `tt`). The startup secrets are created as Keychain items under the service `threattracker`.
+2. Run `make up`.
+3. For an API key, either paste it in the UI, where it is sealed into the config file, or keep it in the Keychain: add the item (`security` prompts for the value), put the reference in the config field, then unlock.
+
+   ```bash
+   security add-generic-password -U -s threattracker -a reddit-client-secret -w
+   # in config/threattracker.yaml: keychain://threattracker/reddit-client-secret
+   make unlock
+   ```
+
+4. To remove an item: `security delete-generic-password -s threattracker -a reddit-client-secret`.
+
+If the Keychain is locked (typical in an SSH session), `make unlock` cannot read it; `security unlock-keychain` unlocks your login keychain.
+
+### Walkthrough: sealed values
+
+Use this on Linux or WSL2, or if you do not want Keychain items.
+
+1. Run `make init` and choose 3, then `make up`.
+2. Paste API keys into the UI. Or seal one yourself and paste the `sealed:v1:…` output into the config field. This reads the value without putting it in your shell history:
+
+   ```bash
+   read -rs VALUE && printf '%s' "$VALUE" | go run ./cmd/threattracker secret seal; unset VALUE
+   ```
+
+The startup secrets (database passwords and the sealing private key) stay in `./secrets/`. Keep that directory: without it the database and the sealed values cannot be opened.
+
+### Reference
 
 The config file never contains a plain secret. A secret field holds one of these references:
 
 | Provider | Reference | Notes |
 |---|---|---|
-| 1Password | `op://ThreatTracker/Reddit/client_secret` | Read live by the worker through a read-only service account. |
+| 1Password | `op://ThreatTracker/Reddit/client_secret` | Not built: nothing reads this reference yet. |
 | macOS Keychain | `keychain://threattracker/reddit-client-secret` | Read on the host when the stack starts, because containers cannot reach the Keychain. Run `make unlock` after changing one. See "macOS Keychain" below. |
 | Encrypted in config | `sealed:v1:…` | A key you paste into the UI is encrypted straight away (see below). |
 | Plain file | `file:///run/secrets/reddit_client_secret` | For testing. Put the file in `./secrets/` (here `./secrets/reddit_client_secret`); `make unlock` delivers it to the worker, which reads it once at start. |
@@ -234,7 +328,7 @@ macOS prompts (tested 2026-12-13): an item created by `security add-generic-pass
 
 ## Configuration
 
-Everything you can configure lives in **one file**, `config/threattracker.yaml`. That covers:
+Everything you can configure lives in **one file**, `config/threattracker.yaml`. `make init` creates it from the annotated example, [config/threattracker.example.yaml](config/threattracker.example.yaml). It is git-ignored. The file covers:
 - server and TLS settings, sign-in policy and secrets
 - the network allowlist, retention and grouping
 - your watchlist, sources, integrations and LLM providers
@@ -244,10 +338,12 @@ The UI reads and writes the same file:
 - **Saving in the UI** rewrites the file atomically. Your comments are kept, and the last 10 versions are saved in `config/.history/`.
 - **Editing the file by hand** shows up in the UI within seconds, with no restart.
 - **An invalid edit** is rejected: the app keeps running on the last good version and shows you the error.
-- **Only server address/TLS settings and the secrets provider** need `make up` to take effect.
+- **Only `server.*` (address, port, hostname, TLS, log level) and `secrets.provider`** need a restart: run `make down && make up`. Sign-in policy (`auth.*`) is also read only when web starts. Everything else applies live.
+- **Check a hand edit** with `make config-validate`.
+- **Undo** by copying a file from `config/.history/` back over `config/threattracker.yaml`.
 - **On native Linux**, the containers run as uid 65532 and the `config/` directory belongs to you, so the file is readable (0644, holds only references) but UI saves fail until `config/` is writable by that uid; web says so at start. Details, and the `./certs` rule for your own TLS files, are in `config/README.md`.
 
-The repository will ship `config/threattracker.example.yaml`, with every option commented, and a JSON Schema so editors such as VS Code can autocomplete and validate it.
+A [JSON Schema](config/threattracker.schema.json) lets editors such as VS Code autocomplete and validate the file.
 
 A few examples:
 
@@ -295,6 +391,109 @@ watchlist:
   vendors: [fortinet, ivanti]
   cves: [CVE-2024-3400]
   actors: [APT29]
+```
+
+## TLS with mkcert
+
+By default ThreatTracker makes a new self-signed certificate each time `web` starts, which browsers warn about. [mkcert](https://github.com/FiloSottile/mkcert) gives you a certificate your own machine trusts.
+
+```bash
+brew install mkcert      # or see the mkcert README for other systems
+mkcert -install          # adds mkcert's local CA to your trust store (asks for your password)
+mkcert -cert-file certs/tls.crt -key-file certs/tls.key localhost 127.0.0.1 ::1
+```
+
+Then set this in `config/threattracker.yaml` and run `make down && make up`:
+
+```yaml
+server:
+  tls:
+    mode: files
+    cert_file: /certs/tls.crt   # the container's path for ./certs/tls.crt
+    key_file: /certs/tls.key
+```
+
+Add every name you browse to (your `server.hostname`) to the `mkcert` command. Everything in `certs/` is git-ignored. On native Linux the key must be readable by uid 65532: see [config/README.md](config/README.md#file-access-in-the-containers).
+
+## Access over a VPN
+
+The port is bound to `127.0.0.1`, so only your own machine can reach it. To use it from another device on your VPN:
+
+1. Pick the **name** you will type in the browser, such as the machine's VPN DNS name, and make sure your devices resolve it. Use a name, not an IP address: browsers do not allow passkeys for IP addresses.
+2. Edit `config/threattracker.yaml`:
+
+   ```yaml
+   server:
+     bind_addr: 100.64.0.10     # example: this machine's address on the VPN interface
+     port: 8443
+     hostname: tracker.example  # the name from step 1
+   ```
+
+3. Make a certificate for that name (`mkcert -cert-file certs/tls.crt -key-file certs/tls.key tracker.example`), set `server.tls.mode: files`, and run `make down && make up` with the VPN connected.
+4. On each other device, trust your mkcert CA: copy `rootCA.pem` from the directory `mkcert -CAROOT` prints. **Never copy `rootCA-key.pem`**; whoever has it can impersonate any site to your devices.
+5. Browse to `https://tracker.example:8443`.
+
+Things to know:
+
+- **Passkeys are tied to `server.hostname`**, and sign-in only works at exactly `https://<hostname>:<port>`. Choose the name before you create your account. If you change it later, your passkeys no longer work and there is no recovery command.
+- `localhost` stops working once `bind_addr` is the VPN address: use the name on this machine too.
+- `bind_addr: 0.0.0.0` listens on every network, and `make up` warns about it. Bind the VPN address instead.
+- The hostname, sign-in and certificate rules above come from the code; this guide has not been tried end to end over a real VPN.
+
+## Backup, restore and upgrade
+
+`make backup` (with the stack up) writes `backups/threattracker-<UTC time>-<n>.dump`: a `pg_dump` custom-format archive, in a directory of mode 0700, in a file of mode 0600, git-ignored and left out of image builds. A failed run leaves no dump (only `kill -9` can leave a `.partial.*` file behind). `backups/` must be a real directory, not a symbolic link, that you own and nobody else can write to, or `make backup` refuses; the directories above it are trusted. On macOS it also removes any access control list from that directory and from the new file (an ACL can grant access that the mode does not show), including one you set yourself.
+
+**The dump is sensitive and is not encrypted.** It holds password hashes, passkey records, session hashes with IP addresses and user agents, the audit log, and your tracked indicators and notes. It holds no database password, and no sealed value or key: those are outside the database. Encrypt it before it leaves the machine.
+
+Back these up along with it:
+
+| What | Why |
+|---|---|
+| `config/threattracker.yaml` | All settings. Every `sealed:v1:` value is in this file. Passkeys only work under the same `server.hostname`. |
+| The sealing private key: `secrets/worker_x25519.key`, or the Keychain item `worker_x25519.key` | The only thing that can open the sealed values. Without it `make init` refuses the config, and you have to remove the sealed values and enter those keys again. Keep it apart from the other two. |
+| Any other file in `./secrets/` that the config names with `file://`, and the Keychain entries it references | Integration credentials. |
+| `certs/` | Only if you use your own TLS files. |
+
+The database passwords need no backup: a new install makes new ones.
+
+To restore, on a new machine, or a new clone once the old stack is removed (see "One install per machine" under [Quick start](#quick-start)):
+
+```bash
+# 1. Put back config/threattracker.yaml, ./secrets/ and, if used, ./certs/
+make init      # choose the same secrets option; existing keys are kept
+make up
+# 2. Load the dump
+make restore FILE=/path/to/threattracker-....dump
+```
+
+`make restore` **replaces all stored data**: it empties every ThreatTracker table and loads the dump's rows into it. The migration history, and its numbering, stay as the installed release wrote them. It asks you to type `restore` (without a terminal, set `TT_RESTORE_CONFIRM=yes`), stops web and worker, loads in one transaction with the application's table triggers off (the dump already holds their results), then unlocks the stack. If the load fails, the rows and sequence numbers are as they were. postgres quotes row values in its error messages, so restore prints only the error code and turns server logging off for that one transaction.
+
+The release you restore into must have the **same database schema** as the one that made the backup: install that release, restore, then upgrade. The dump must hold every table and sequence, with the same columns, or nothing is touched.
+
+What restore does with the file, and what it cannot promise:
+
+- **No SQL or `psql` command from the file is run.** `pg_restore` reads a private copy of it in a throwaway container with no network; only the row data and sequence numbers are taken from the result, and every statement is written by `scripts/restore-filter.pl` and `scripts/restore.sh` from the installed database. The database's structure, functions, roles and permissions do not come from the file.
+- **The rows themselves are trusted.** A dump is not signed. Someone who can edit one can add an account or passkey, change or remove any stored row, or queue work for the worker. A table with some of its rows missing looks complete. Restore only dumps you made and kept safe.
+- A flaw in `pg_restore` or in postgres' reading of row data is not ruled out, and a very large file can fill the disk. Restore writes a temporary copy of the dump and its contents under `$TMPDIR` (removed when it ends, except after `kill -9`); on macOS that directory's access control list is removed first.
+
+Accounts, passwords and sessions go back to how they were at backup time, so a session you signed out of since then can be valid again until it expires; `docker exec --user postgres threattracker-postgres-1 psql -U postgres -d threattracker -c 'DELETE FROM tt.sessions'` signs everyone out.
+
+With the Keychain, the items are already there on the same Mac. To move to another Mac, write the key to a file without showing it (`(umask 077; security find-generic-password -s threattracker -a worker_x25519.key -w > worker_x25519.key)`), move it to `secrets/worker_x25519.key` on the new Mac before `make init`, which imports it, and delete both copies afterwards. This Keychain path is not covered by a test.
+
+`make backup-e2e` proves the round trip with the plain-files option (a seeded stack is backed up and restored into a fresh one, and the counts match) and that bad and crafted dumps change nothing. CI runs it on Linux only, so its macOS access control list checks run only when it is run on a Mac.
+
+**Upgrade.** Your data, config and secrets are kept; database migrations run on start.
+
+```bash
+tt update
+```
+
+or, by hand:
+
+```bash
+git pull --ff-only
+make up
 ```
 
 ## Sources
@@ -500,50 +699,7 @@ The web-search and discussion integrations from the dashboard also fill the Web 
 
 - Collected items, extracted data, accounts and the audit log are stored in PostgreSQL. Configuration is in the YAML file.
 - Item retention is configurable from **1 week to 7 years** (default 1 year). Items that match your watchlist are kept.
-- `make backup` writes a database dump; see below.
-
-### Backup and restore
-
-`make backup` (with the stack up) writes `backups/threattracker-<UTC time>-<n>.dump`: a `pg_dump` custom-format archive, in a directory of mode 0700, in a file of mode 0600, git-ignored and left out of image builds. A failed run leaves no dump (only `kill -9` can leave a `.partial.*` file behind). `backups/` must be a real directory, not a symbolic link, that you own and nobody else can write to, or `make backup` refuses; the directories above it are trusted. On macOS it also removes any access control list from that directory and from the new file (an ACL can grant access that the mode does not show), including one you set yourself.
-
-**The dump is sensitive and is not encrypted.** It holds password hashes, passkey records, session hashes with IP addresses and user agents, the audit log, and your tracked indicators and notes. It holds no database password, and no sealed value or key: those are outside the database. Encrypt it before it leaves the machine.
-
-Back these up along with it:
-
-| What | Why |
-|---|---|
-| `config/threattracker.yaml` | All settings. Every `sealed:v1:` value is in this file. Passkeys only work under the same `server.hostname`. |
-| The sealing private key: `secrets/worker_x25519.key`, or the Keychain item `worker_x25519.key` | The only thing that can open the sealed values. Without it `make init` refuses the config, and you have to remove the sealed values and enter those keys again. Keep it apart from the other two. |
-| Any other file in `./secrets/` that the config names with `file://`, and your Keychain or 1Password entries it references | Integration credentials. |
-| `certs/` | Only if you use your own TLS files. |
-
-The database passwords need no backup: a new install makes new ones.
-
-To restore, on a new clone:
-
-```bash
-# 1. Put back config/threattracker.yaml, ./secrets/ and, if used, ./certs/
-make init      # choose the same secrets option; existing keys are kept
-make up
-# 2. Load the dump
-make restore FILE=/path/to/threattracker-....dump
-```
-
-`make restore` **replaces all stored data**: it empties every ThreatTracker table and loads the dump's rows into it. The migration history, and its numbering, stay as the installed release wrote them. It asks you to type `restore` (without a terminal, set `TT_RESTORE_CONFIRM=yes`), stops web and worker, loads in one transaction with the application's table triggers off (the dump already holds their results), then unlocks the stack. If the load fails, the rows and sequence numbers are as they were. postgres quotes row values in its error messages, so restore prints only the error code and turns server logging off for that one transaction.
-
-The release you restore into must have the **same database schema** as the one that made the backup: install that release, restore, then upgrade. The dump must hold every table and sequence, with the same columns, or nothing is touched.
-
-What restore does with the file, and what it cannot promise:
-
-- **No SQL or `psql` command from the file is run.** `pg_restore` reads a private copy of it in a throwaway container with no network; only the row data and sequence numbers are taken from the result, and every statement is written by `scripts/restore-filter.pl` and `scripts/restore.sh` from the installed database. The database's structure, functions, roles and permissions do not come from the file.
-- **The rows themselves are trusted.** A dump is not signed. Someone who can edit one can add an account or passkey, change or remove any stored row, or queue work for the worker. A table with some of its rows missing looks complete. Restore only dumps you made and kept safe.
-- A flaw in `pg_restore` or in postgres' reading of row data is not ruled out, and a very large file can fill the disk. Restore writes a temporary copy of the dump and its contents under `$TMPDIR` (removed when it ends, except after `kill -9`); on macOS that directory's access control list is removed first.
-
-Accounts, passwords and sessions go back to how they were at backup time, so a session you signed out of since then can be valid again until it expires; `docker exec --user postgres threattracker-postgres-1 psql -U postgres -d threattracker -c 'DELETE FROM tt.sessions'` signs everyone out.
-
-With the Keychain, the items are already there on the same Mac. To move to another Mac, write the key to a file without showing it (`(umask 077; security find-generic-password -s threattracker -a worker_x25519.key -w > worker_x25519.key)`), move it to `secrets/worker_x25519.key` on the new Mac before `make init`, which imports it, and delete both copies afterwards. This Keychain path is not covered by a test.
-
-`make backup-e2e` proves the round trip with the plain-files option (a seeded stack is backed up and restored into a fresh one, and the counts match) and that bad and crafted dumps change nothing. CI runs it on Linux only, so its macOS access control list checks run only when it is run on a Mac.
+- `make backup` writes a database dump; see [Backup, restore and upgrade](#backup-restore-and-upgrade).
 
 ## Testing
 
@@ -591,7 +747,7 @@ Later ideas:
 
 ## Contributing
 
-The project is at the design stage and not yet accepting code contributions. Once the first phase lands, contribution guidelines will be added here. Issues with ideas and feedback on the design are welcome.
+The project is not yet accepting code contributions. Issues with bugs, ideas and feedback are welcome.
 
 ## Reporting a vulnerability
 
