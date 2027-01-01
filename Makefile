@@ -6,13 +6,21 @@
 # either chains its commands with `&&` or sets `set -euo pipefail` itself, so
 # a failure always fails the target on 3.81 and 4.x alike.
 
-# A variable given on the command line is taken as typed, so that
-# FILE='$(shell ...)' or TT_BACKUP_DIR='$(...)' never runs. Make would expand it
-# when it exports it to a recipe: each is replaced by its unexpanded text (and
-# still exported), and GNU make 4.4 must not copy the original into MAKEFLAGS.
-# This comes first, before anything can expand a variable.
-$(foreach v,$(filter-out .% MAKE%,$(.VARIABLES)),$(if $(filter command line,$(origin $v)),$(eval override $v := $$(value $v))$(eval export $v)))
+# backup and restore take their inputs as typed, so that FILE='$(shell ...)' or
+# TT_BACKUP_DIR='$(...)' never runs. Make would expand a command-line variable
+# when it exports it to the script: each one those scripts read is replaced by
+# its unexpanded text (and still exported), and GNU make 4.4 must not copy the
+# original into MAKEFLAGS. This comes first, before anything can expand a
+# variable. Runs without backup or restore are left alone: other recipes paste
+# values such as VERSION into shell text, where unexpanded text would run.
+SCRIPT_INPUTS := FILE TMPDIR COMPOSE_FILE COMPOSE_PROJECT_NAME \
+    TT_BACKUP_DIR TT_RESTORE_FILE TT_RESTORE_CONFIRM TT_UNLOCK_TIMEOUT \
+    TT_CONFIG TT_CONFIG_DIR TT_CERTS_DIR TT_SECRETS_STORE TT_SECRETS_STAGE \
+    TT_BIND_ADDR TT_PORT TT_KEYCHAIN_FILE TT_KEYCHAIN_TEST_OS TT_E2E_HARNESS
+ifneq ($(filter backup restore,$(MAKECMDGOALS)),)
+$(foreach v,$(SCRIPT_INPUTS),$(if $(filter command line,$(origin $v)),$(eval override $v := $$(value $v))$(eval export $v)))
 MAKEOVERRIDES :=
+endif
 
 SHELL := /usr/bin/env bash
 .SHELLFLAGS := -eu -o pipefail -c
@@ -21,9 +29,7 @@ SHELL := /usr/bin/env bash
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo 0.0.0-dev)
 IMAGE ?= ghcr.io/theomegabit/threat-tracker
 
-# Lazy (=), so that reading this file never expands a VERSION from the
-# environment: only a build does.
-GO_BUILD = CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(VERSION)" -o bin/threattracker ./cmd/threattracker
+GO_BUILD := CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(VERSION)" -o bin/threattracker ./cmd/threattracker
 
 .PHONY: help web build lint image sbom scan noshell config-e2e compose-e2e \
         init up unlock down logs restart backup restore backup-e2e \

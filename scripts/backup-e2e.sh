@@ -19,8 +19,8 @@
 #            swapped mid-run and the restore still uses its own copy; without the
 #            copy it does not. `make init` refuses the config without its key.
 #   make     FILE='$(shell ...)' is not expanded, from the command line or the
-#            environment, nor is another variable; without the protections they
-#            are.
+#            environment, nor is another input of the scripts; without the
+#            protections they are. `make image` gets no new way to run a command.
 #   secrets  a `docker` shim on PATH records every docker command line: no secret
 #            may appear there or in the scripts' output.
 #
@@ -618,8 +618,19 @@ FILE=$(literal env) make -s -C "$repo_root" restore </dev/null >"$scratch/env.lo
 check 'nor a FILE from the environment' [ ! -e "$ran/env" ]
 make -s -C "$repo_root" restore FILE="$scratch/none" TT_BACKUP_DIR="$(literal other)" </dev/null >"$scratch/env.log" 2>&1
 check 'nor another variable on the command line' [ ! -e "$ran/other" ]
-VERSION=$(literal version) make -s -C "$repo_root" restore FILE="$scratch/none" </dev/null >"$scratch/env.log" 2>&1
-check 'nor a VERSION from the environment' [ ! -e "$ran/version" ]
+# Other targets stay as they were. image pastes VERSION into shell text, so there
+# make itself must consume the $(...): passed on unexpanded, bash would run it.
+mkdir -p "$scratch/nodocker"
+printf '#!/bin/sh\nexit 0\n' >"$scratch/nodocker/docker"
+chmod +x "$scratch/nodocker/docker"
+# shellcheck disable=SC2016 # the shell command is literal text
+version_case() { PATH=$scratch/nodocker:$PATH make -s -C "$repo_root" -f "$1" image "VERSION=\$(touch $ran/$2)" </dev/null >"$scratch/env.log" 2>&1; }
+check 'make image still runs with a command in VERSION' version_case "$repo_root/Makefile" image
+check 'and no shell runs it' [ ! -e "$ran/image" ]
+# shellcheck disable=SC2016 # the patterns are literal text
+sed -e 's/^ifneq (\$(filter backup restore.*$/ifneq (always,)/' -e 's/,\$(SCRIPT_INPUTS),/,VERSION,/' "$repo_root/Makefile" >"$scratch/Makefile.wide"
+version_case "$scratch/Makefile.wide" wide
+check 'negative: taking VERSION as typed for every target would run it' [ -e "$ran/wide" ]
 # Without the two protections: the line for command-line variables, and the
 # recipe passing FILE unexpanded.
 # shellcheck disable=SC2016 # the patterns are literal text
