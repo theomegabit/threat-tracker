@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# tt: start, stop or check your ThreatTracker stack with one word, from any directory.
+#   tt          start it (first time: create the startup secrets), then open the dashboard
+#   tt stop     stop it (data is kept)
+#   tt logs     follow the logs
+#   tt status   show the containers
+#   tt unlock   deliver secrets again after a service restarted locked
+#   tt update   get the latest code, rebuild and restart (data is kept)
+# Set TT_NO_OPEN=1 to keep it from opening a browser.
+set -euo pipefail
+
+# The repository is the parent of the directory this file really lives in, so a
+# symlink from anywhere on PATH works.
+self=${BASH_SOURCE[0]}
+while [ -L "$self" ]; do
+  dir=$(cd -P -- "$(dirname -- "$self")" && pwd)
+  self=$(readlink "$self")
+  case $self in /*) ;; *) self=$dir/$self ;; esac
+done
+repo=$(cd -P -- "$(dirname -- "$self")/.." && pwd)
+cd "$repo"
+
+usage() { sed -n '2,8p' "$repo/scripts/tt" | sed 's/^# \{0,1\}//'; }
+
+cmd=${1:-up}
+case $cmd in
+  stop | down) exec make down ;;
+  logs)        exec make logs ;;
+  unlock)      exec make unlock ;;
+  help | -h | --help) usage; exit 0 ;;
+  status | up | start | update) ;;
+  *) usage >&2; exit 1 ;;
+esac
+
+# Compose needs the published address and port (make up reads them the same way).
+read_bind() {
+  local bind
+  bind=$(./scripts/read-bind.sh)
+  export TT_BIND_ADDR=${bind% *} TT_PORT=${bind#* }
+}
+read_bind
+[ "$cmd" != status ] || exec docker compose ps
+
+if [ "$cmd" = update ]; then
+  # Only a clean main checkout is pulled; anything else is rebuilt as it is.
+  if [ "$(git branch --show-current)" = main ] && [ -z "$(git status --porcelain)" ]; then
+    git pull --ff-only || echo "tt: could not update main; rebuilding the current version" >&2
+  else
+    echo "tt: not a clean main checkout; rebuilding the current version without pulling" >&2
+  fi
+  read_bind
+fi
+
+# First run only: create the startup secrets. A new install on macOS uses the
+# Keychain unless TT_SECRETS_PROVIDER says otherwise; elsewhere make init asks.
+if ! grep -qsE 'sealing_public_key: "?x25519:[A-Za-z0-9+/=]{20,}' config/threattracker.yaml; then
+  if [ "$(uname -s)" = Darwin ] && [ ! -f config/threattracker.yaml ]; then
+    export TT_SECRETS_PROVIDER="${TT_SECRETS_PROVIDER:-keychain}"
+  fi
+  echo "First run: creating the startup secrets"
+  make init
+fi
+
+# Start the stack unless the four long-running services are already healthy
+# (migrate runs once and exits).
+healthy=$(docker compose ps --format '{{.Service}} {{.Health}}' 2>/dev/null | grep -cE '^(web|worker|postgres|egress-proxy) healthy$' || true)
+if [ "$healthy" -lt 4 ] || [ "$cmd" = update ]; then
+  make up
+fi
+
+# The browser must use server.hostname: sign-in refuses any other origin.
+host=$(sed -n '/^server:/,/^[^[:space:]#]/s/^[[:space:]]\{1,\}hostname:[[:space:]]*["'\'']\{0,1\}\([A-Za-z0-9._-]*\).*/\1/p' config/threattracker.yaml | head -n 1)
+url="https://${host:-localhost}:$TT_PORT"
+echo "ThreatTracker is running at $url"
+
+# Until the first account exists, web logs a one-time setup token.
+token=$(docker compose logs web 2>/dev/null | grep -o '"setup_token":"[^"]*"' | tail -n 1 | cut -d'"' -f4 || true)
+if [ -n "$token" ]; then
+  echo "Setup token, needed only until your account exists (valid for 1 hour): $token"
+fi
+
+if [ -z "${TT_NO_OPEN:-}" ]; then
+  if command -v open >/dev/null 2>&1; then
+    open "$url"
+  elif command -v xdg-open >/dev/null 2>&1; then
+    xdg-open "$url" >/dev/null 2>&1 || true
+  fi
+fi

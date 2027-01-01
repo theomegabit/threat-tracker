@@ -114,14 +114,18 @@ rotate-key: ## Replace the value sealing key and re-seal every sealed value (sto
 unlock: require-compose ## Deliver startup secrets again (after a restart left a service locked)
 	./scripts/unlock.sh
 
+# compose.yaml cannot be parsed without the published address and port, so the
+# plain compose commands take them from the config file, as `make up` does.
+COMPOSE = set -- $$(./scripts/read-bind.sh) && TT_BIND_ADDR="$$1" TT_PORT="$$2" docker compose
+
 down: require-compose ## Stop the stack
-	docker compose down
+	$(COMPOSE) down
 
 logs: require-compose ## Follow service logs
-	docker compose logs --follow --tail=200
+	$(COMPOSE) logs --follow --tail=200
 
-restart: require-compose ## Restart the stack
-	docker compose restart
+restart: require-compose ## Restart the containers (they come back locked: run make unlock)
+	$(COMPOSE) restart
 
 backup: ## Dump the database to ./backups (later card)
 	@echo "backup: arrives in P1 (DB card)" >&2; exit 1
