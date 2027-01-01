@@ -457,7 +457,7 @@ Back these up along with it:
 
 The database passwords need no backup: a new install makes new ones.
 
-To restore, on a new machine, or a new clone once the old stack is removed (see "One install per machine" under [Quick start](#quick-start)):
+To restore into your running stack, run only step 2 below. On a new machine, do both steps in a new clone:
 
 ```bash
 # 1. Put back config/threattracker.yaml, ./secrets/ and, if used, ./certs/
