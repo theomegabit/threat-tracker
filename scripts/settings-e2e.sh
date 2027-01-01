@@ -494,6 +494,12 @@ if [ "${TT_UI_BROWSER_DOCKER:-0}" = 1 ]; then
 else
   if (cd "$repo_root/web" && npx playwright install chromium --only-shell) >"$scratch/chromium-install.log" 2>&1; then pass 'pinned native Chromium ready'; else fail 'pinned native Chromium ready'; tail -n 5 "$scratch/chromium-install.log"; exit 1; fi
 fi
+# All GET /api/settings/{section} reads share one limit of 120 a minute per
+# client address. The checks above read that route about 55 times and the browser
+# run about 80: together they pass it when the browser starts soon after. Wait
+# until the window the shell used has ended (a window lasts 60 s from its first
+# request); the browser run alone stays under the limit.
+sleep 61
 if (cd "$repo_root/web" && npx playwright test --config e2e/settings.config.ts) >"$scratch/settings.log" 2>&1; then browser_status=0; else browser_status=1; fi
 last=
 while IFS= read -r line; do

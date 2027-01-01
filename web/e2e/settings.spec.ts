@@ -288,10 +288,6 @@ test('settings', async ({ browser }) => {
     expect(auditCount('settings.appearance.update')).toBeGreaterThanOrEqual(1)
   })
 
-  // All settings/{section} reads share one limit of 120 a minute, which the proofs above can use up; the
-  // reload after the refused save below would then be answered 429. Start it in a fresh minute.
-  await sleep(61_000)
-
   await proof('a save made against a stale file is refused (409) and the form keeps its edits; "Save my edits over the file" then saves them', async () => {
     await openSettings(page, 'watchlist')
     const s = section(page, 'watchlist')
