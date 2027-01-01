@@ -8,9 +8,10 @@
 # no file behind. The directory is 0700 and the file 0600.
 #
 # The directory must be a real directory (not a symbolic link) that you own and
-# nobody else can write to. The script moves into it once, checks that, and then
-# uses names relative to it, so replacing the path during the run cannot send
-# the dump elsewhere. The directories above it are trusted.
+# nobody else can write to; on macOS its access control list is removed. The
+# script moves into it once, checks that, and then uses names relative to it, so
+# replacing the path during the run cannot send the dump elsewhere. The
+# directories above it are trusted.
 #
 # The dump holds sensitive rows (password hashes, passkey records, sessions, the
 # audit log, tracked indicators). It is not encrypted. It does not hold the
@@ -55,6 +56,10 @@ mkdir -p "$backup_dir" || refuse_dir
 cd "$backup_dir" || refuse_dir
 same_dir || refuse_dir
 chmod 0700 .
+no_acl . || {
+  printf 'backup: could not remove the access control list of %s; no backup was written\n' "$backup_dir" >&2
+  exit 1
+}
 
 partial=
 cleanup() { [ -z "$partial" ] || rm -f -- "$partial"; }
@@ -65,6 +70,10 @@ trap 'exit 143' TERM
 
 partial=$(mktemp ./.partial.XXXXXX)
 chmod 0600 "$partial"
+no_acl "$partial" || {
+  printf 'backup: could not remove the access control list of the new file; no backup was written\n' >&2
+  exit 1
+}
 
 # --load-via-partition-root: rows are restored into the parent table, so a
 # restore does not depend on which monthly partitions exist by then.

@@ -4,6 +4,15 @@
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 db_name=threattracker
 
+# no_acl PATH: remove any macOS access control list and check it is gone. Such
+# grants survive chmod and are inherited by new files. On Linux a POSIX ACL
+# cannot grant more than the group bits allow, and those are zero here.
+no_acl() {
+  [ "$(uname -s)" = Darwin ] || return 0
+  local listing
+  /bin/chmod -N "$1" && listing=$(/bin/ls -lde "$1") && ! grep -Eq '^ *[0-9]+: ' <<<"$listing"
+}
+
 # compose_env NAME: move to the repo and set what compose.yaml needs to parse.
 compose_env() {
   command -v docker >/dev/null 2>&1 || { printf '%s: docker is not on PATH\n' "$1" >&2; exit 1; }

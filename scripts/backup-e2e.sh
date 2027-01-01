@@ -112,6 +112,7 @@ case "\$* " in
       swapdir) mv "\$TT_SHIM_DIR" "\$TT_SHIM_DIR.moved" && ln -s "\$TT_SHIM_TARGET" "\$TT_SHIM_DIR" ;;
     esac ;;
   'run --rm -i --network none '*)
+    [ -z "\${TT_SHIM_ACL_DIR:-}" ] || /bin/ls -lde "\$TT_SHIM_ACL_DIR"/tt-restore.* "\$TT_SHIM_ACL_DIR"/tt-restore.*/* >"$scratch/work-acl.log" 2>&1
     [ "\${TT_SHIM:-}" != swap ] || printf 'swapped' >"\$TT_SHIM_FILE" ;;
 esac
 exec "$real_docker" "\$@"
@@ -147,20 +148,21 @@ start_stack() { # label
 # Everything that must survive a restore. Objects are one line each, so a
 # mismatch names them. A NULL ACL means the default privileges, so the effective
 # ones are compared.
+names() { sql "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'tt' AND c.relkind IN ($1) AND NOT c.relispartition AND c.relname NOT IN ('goose_db_version', 'river_migration') ORDER BY 1"; }
 snapshot() {
   local t
-  for t in users webauthn_credentials sessions iocs item_iocs cves item_cves item_marks tracked_iocs; do
-    printf '%s ' "$t"
-    sql "SELECT count(*) || ' ' || md5(coalesce(string_agg(r::text, '|' ORDER BY r::text), '')) FROM tt.$t r"
+  for t in $(names "'r', 'p'"); do
+    printf 'rows %s ' "$t"
+    sql "SELECT count(*) || ' ' || md5(coalesce(string_agg(r::text, '|' ORDER BY r::text), '')) FROM tt.\"$t\" r"
   done
-  printf 'items '
-  sql "SELECT count(*) || ' ' || md5(coalesce(string_agg(concat_ws(',', id, source_id, title, fetched_at, encode(url_hash, 'hex')), '|' ORDER BY id), '')) FROM tt.items"
-  printf 'audit '
-  sql "SELECT count(*) FROM tt.audit_log WHERE action = 'backup.e2e'"
   # The next value each sequence would give.
-  for t in users items cves iocs tracked_iocs; do
-    sql "SELECT 'sequence $t ' || (last_value + is_called::int) FROM tt.${t}_id_seq"
+  for t in $(names "'S'"); do
+    printf 'sequence %s ' "$t"
+    sql "SELECT last_value + is_called::int FROM tt.\"$t\""
   done
+  sql "SELECT concat_ws(' ', 'items-in', tableoid::regclass, count(*)) FROM tt.items GROUP BY tableoid ORDER BY 1"
+  sql "SELECT concat_ws(' ', 'partition', c.relname, pg_get_expr(c.relpartbound, c.oid)) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'tt' AND c.relispartition AND c.relkind = 'r' ORDER BY c.relname"
+  sql "SELECT concat_ws(' ', 'role', rolname, rolsuper, rolinherit, rolcreaterole, rolcreatedb, rolcanlogin, rolconfig::text) FROM pg_roles WHERE starts_with(rolname, 'tt_') ORDER BY rolname"
   sql "SELECT concat_ws(' ', 'relation', c.relname, c.relkind, pg_get_userbyid(c.relowner), (SELECT string_agg(a::text, ',' ORDER BY a::text) FROM unnest(coalesce(c.relacl, acldefault(CASE c.relkind WHEN 'S' THEN 's'::\"char\" ELSE 'r'::\"char\" END, c.relowner))) a)) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'tt' ORDER BY c.relname"
   sql "SELECT concat_ws(' ', 'column-grant', c.relname, a.attname, a.attacl::text) FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'tt' AND a.attacl IS NOT NULL ORDER BY c.relname, a.attname"
   sql "SELECT concat_ws(' ', 'function', p.proname, pg_get_function_identity_arguments(p.oid), pg_get_userbyid(p.proowner), p.prosecdef, (SELECT string_agg(a::text, ',' ORDER BY a::text) FROM unnest(coalesce(p.proacl, acldefault('f', p.proowner))) a)) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'tt' ORDER BY p.proname, pg_get_function_identity_arguments(p.oid)"
@@ -253,6 +255,28 @@ no_secrets() {
   done
   return 0
 }
+has_acl() { grep -Eq '^ *[0-9]+: ' <<<"$(/bin/ls -lde "$@" 2>/dev/null)"; }
+open_acl='everyone allow list,search,read,file_inherit,directory_inherit'
+# acl_private DIR SCRIPT: a backup into DIR succeeds and neither it nor the dump
+# keeps an access control list.
+acl_private() {
+  local made
+  TT_BACKUP_DIR=$1 "$2" >"$scratch/acl.log" 2>&1 || { last=$(tail -n 3 "$scratch/acl.log"); return 1; }
+  made=$(sed -n 's/^backup: wrote //p' "$scratch/acl.log")
+  last=$(/bin/ls -lde "$1" "$made")
+  [ -f "$made" ] && ! has_acl "$1" "$made"
+}
+# queues_match: both request queues hold three rows and their counters say so.
+queues_match() {
+  last=$(sql "SELECT concat_ws(' ', (SELECT count(*) FROM tt.poll_requests), (SELECT n FROM tt.poll_requests_pending), (SELECT count(*) FROM tt.integration_test_requests), (SELECT n FROM tt.integration_test_requests_pending))")
+  [ "$last" = '3 3 3 3' ]
+}
+leaked() { grep -q 'SYNTHETIC-PRIVATE' "$@"; }
+server_log_leaked() { grep -q 'SYNTHETIC-PRIVATE' <<<"$(docker logs "$postgres_id" 2>&1)"; }
+stop_app() { "${compose[@]}" stop web worker >"$scratch/stop.log" 2>&1; }
+started_at() { docker inspect -f '{{.State.StartedAt}}' "$(cid "$1")"; }
+# Only what the worker logged since it last started.
+worker_opened() { grep -q '"worker sealed values resolved","opened":1,"failed":0' <<<"$("${compose[@]}" logs --no-color --since "$(started_at worker)" worker 2>/dev/null)"; }
 pg() { docker exec -i --user postgres "$postgres_id" "$@"; }
 dump_db() { pg pg_dump -U postgres -w --format=custom --load-via-partition-root "$@" 2>>"$scratch/craft.log"; }
 db_query() { pg psql -X -q -A -t -w -U postgres -d "$1" -c "$2" 2>&1; }
@@ -287,6 +311,9 @@ else
   exit 1
 fi
 
+# Nothing changes the rows between the snapshot and the dump, and the queued
+# requests stay queued.
+stop_app || { fail 'stop web and worker of the first stack'; exit 1; }
 # The tracked indicator's note is a placeholder one crafted archive overwrites.
 seed=$(
   sql "
@@ -304,10 +331,12 @@ INSERT INTO tt.item_iocs (item_id, item_fetched_at, ioc_id, confidence, source) 
 INSERT INTO tt.item_marks (user_id, item_id, item_fetched_at, read) SELECT u.id, i.id, i.fetched_at, true FROM tt.items i CROSS JOIN tt.users u WHERE i.id % 5 = 0;
 INSERT INTO tt.tracked_iocs (type, value_norm, notes, added_by) SELECT 'domain', 'tracked.example', 'e2e-patch-' || repeat('x', 60), id FROM tt.users;
 INSERT INTO tt.audit_log (action, target) SELECT 'backup.e2e', g::text FROM generate_series(1, 25) g;
+INSERT INTO tt.poll_requests (source_id) SELECT 'seed-' || g FROM generate_series(1, 3) g;
+INSERT INTO tt.integration_test_requests (integration_id) SELECT 'seed-' || g FROM generate_series(1, 3) g;
 "
 ) || { last=$seed; fail 'seed the first stack'; exit 1; }
 snapshot >"$scratch/snapshot.a"
-if grep -q '^items 500 ' "$scratch/snapshot.a" && grep -q '^audit 25$' "$scratch/snapshot.a" && grep -q '^users 1 ' "$scratch/snapshot.a" && grep -q '^constraint item_marks ' "$scratch/snapshot.a"; then pass 'seed the first stack (500 items, 25 audit rows, one account)'; else last=$(head -c 600 "$scratch/snapshot.a"); fail 'seed the first stack'; exit 1; fi
+if grep -q '^rows items 500 ' "$scratch/snapshot.a" && grep -q '^rows users 1 ' "$scratch/snapshot.a" && grep -q '^constraint item_marks ' "$scratch/snapshot.a" && queues_match; then pass 'seed the first stack (500 items, one account, three requests in each queue)'; else last=$(head -c 600 "$scratch/snapshot.a"); fail 'seed the first stack'; exit 1; fi
 
 last=
 if make -s -C "$repo_root" backup >"$scratch/backup.log" 2>&1; then pass 'make backup succeeds'; else last=$(cat "$scratch/backup.log"); fail 'make backup succeeds'; exit 1; fi
@@ -362,6 +391,22 @@ check 'negative: without its directory checks, backup.sh writes through the link
 check 'negative: that failure is the dump in the link target' [ -n "$(find "$scratch/target" -name '*.dump')" ]
 check 'negative: without its directory checks, a replaced directory goes unnoticed' not swap_refused "$scratch/swapped-broken" "$broken_backup"
 
+if [ "$(uname -s)" = Darwin ]; then
+  mkdir -p "$scratch/acl-parent" "$scratch/acl-own" "$scratch/acl-broken"
+  /bin/chmod +a "$open_acl" "$scratch/acl-parent"
+  /bin/chmod +a "$open_acl" "$scratch/acl-own"
+  /bin/chmod +a "$open_acl" "$scratch/acl-broken"
+  check 'a new backup directory keeps no inherited access list, nor does the dump' acl_private "$scratch/acl-parent/backups" "$backup_sh"
+  check 'an existing directory with an access list loses it before the dump is written' acl_private "$scratch/acl-own" "$backup_sh"
+  cp "$repo_root/scripts/backup.sh" "$broken_backup"
+  sed 's/^no_acl() {$/no_acl() { return 0/' "$repo_root/scripts/backup-common.sh" >"$scratch/broken/scripts/backup-common.sh"
+  check 'negative: without the removal, the directory and dump stay readable to everyone' not acl_private "$scratch/acl-broken" "$broken_backup"
+  check 'negative: that failure is the access list' has_acl "$scratch/acl-broken"
+  cp "$repo_root/scripts/backup-common.sh" "$scratch/broken/scripts/"
+else
+  skip 'access control lists are removed from the backup' 'macOS only'
+fi
+
 # ── Bad and hostile dumps, made from the first stack ──────────────────────
 printf 'make bad dumps\n'
 bad=$scratch/bad
@@ -411,7 +456,16 @@ check 'negative: piped to psql, the crafted row data runs its SQL' naive_run "$b
 fk=$(sql "SELECT conname FROM pg_constraint WHERE conrelid = 'tt.item_marks'::regclass AND confrelid = 'tt.items'::regclass AND contype = 'f' AND conparentid = 0")
 sql "ALTER TABLE tt.item_marks DROP CONSTRAINT \"$fk\"; INSERT INTO tt.item_marks (user_id, item_id, item_fetched_at) SELECT id, 999999999, now() FROM tt.users" >/dev/null
 dump_db threattracker >"$bad/orphan.dump"
-for made in incomplete foreign version columns crafted-toc crafted-data orphan; do
+# Two loads that fail quoting a row: a value of the wrong type (the value is in
+# the error message) and a row a check rejects (the row is in DETAIL).
+sql "ALTER TABLE tt.tracked_iocs DROP CONSTRAINT tracked_iocs_interval_check; ALTER TABLE tt.tracked_iocs ALTER COLUMN recheck_interval DROP DEFAULT; ALTER TABLE tt.tracked_iocs ALTER COLUMN recheck_interval TYPE text; UPDATE tt.tracked_iocs SET recheck_interval = 'SYNTHETIC-PRIVATE-VALUE'" >/dev/null
+dump_db threattracker >"$bad/leak-type.dump"
+sql "UPDATE tt.tracked_iocs SET recheck_interval = '1 day'; ALTER TABLE tt.users DROP CONSTRAINT users_auth_mode_check; UPDATE tt.users SET password_hash = 'SYNTHETIC-PRIVATE-HASH', auth_mode = 'not-a-mode'" >/dev/null
+dump_db threattracker >"$bad/leak-row.dump"
+for made in leak-type leak-row; do
+  check "the $made dump holds the marked value" grep -q 'SYNTHETIC-PRIVATE' <<<"$(pg pg_restore --data-only -f - <"$bad/$made.dump" 2>>"$scratch/craft.log")"
+done
+for made in incomplete foreign version columns crafted-toc crafted-data orphan leak-type leak-row; do
   [ -s "$bad/$made.dump" ] || { last=$(tail -n 5 "$scratch/craft.log"); fail "make the $made dump"; exit 1; }
 done
 pass 'make the bad dumps'
@@ -435,12 +489,12 @@ cp "$site_a/config/threattracker.yaml" "$site_b/config/"
 use_site "$site_b"
 start_stack 'fresh stack'
 check 'the fresh stack has its own database passwords' not cmp -s "$site_a/secrets/db_postgres_password" "$site_b/secrets/db_postgres_password"
+stop_app || { fail 'stop web and worker of the fresh stack'; exit 1; }
 snapshot >"$scratch/snapshot.fresh"
 check 'negative: before the restore the counts do not match' not same_as "$scratch/snapshot.a"
 
 : >"$scratch/restore-all.log"
 head -c "$(($(wc -c <"$dump") / 2))" "$dump" >"$bad/truncated.dump"
-web_before=$(docker inspect -f '{{.State.StartedAt}}' "$(cid web)")
 check 'a truncated dump is refused' refused "$bad/truncated.dump" 'not a complete database dump'
 check 'a dump of another database is refused' refused "$bad/foreign.dump" 'nothing was changed'
 check 'a dump without the items is refused' refused "$bad/incomplete.dump" 'no data for table tt.items'
@@ -451,41 +505,76 @@ check 'SQL in the row data is refused' refused "$bad/crafted-data.dump" 'somethi
 check 'neither crafted archive ran anything' not_pwned
 check 'without a terminal or TT_RESTORE_CONFIRM=yes nothing is restored' refused "$dump" 'TT_RESTORE_CONFIRM=yes' ''
 check 'on a terminal, an answer other than "restore" stops it' declined "$dump"
-check 'the refusals changed nothing' same_as "$scratch/snapshot.fresh"
-check 'the refusals did not restart web' [ "$(docker inspect -f '{{.State.StartedAt}}' "$(cid web)")" = "$web_before" ]
 check 'a load that fails half way is rolled back' refused "$bad/orphan.dump" 'rolled back'
-check 'after the failed load the database is unchanged' same_as "$scratch/snapshot.fresh"
-check 'after the failed load all services are healthy again' poll 90 all_healthy
+check 'a load that fails on a value is rolled back, reporting only the error code' refused "$bad/leak-type.dump" 'postgres error code 22007'
+check 'a load that fails on a row is rolled back, reporting only the error code' refused "$bad/leak-row.dump" 'postgres error code 23514'
+check 'no row value is in the restore output' not leaked "$scratch/restore-all.log"
+check 'no row value is in the postgres server log' not server_log_leaked
+check 'the refusals and failed loads changed nothing' same_as "$scratch/snapshot.fresh"
 
-# The private copy: the named file is overwritten once restore has started.
-cp "$repo_root/scripts/restore.sh" "$repo_root/scripts/restore-filter.pl" "$repo_root/scripts/secrets-common.sh" "$repo_root/scripts/redact.sh" "$scratch/broken/scripts/"
+# Broken variants of restore.sh, each against the same stack.
+cp "$repo_root/scripts/restore-filter.pl" "$repo_root/scripts/secrets-common.sh" "$repo_root/scripts/redact.sh" "$scratch/broken/scripts/"
+broken_restore=$scratch/broken/scripts/restore.sh
 # shellcheck disable=SC2016 # the patterns are literal text
-sed 's/^cp -- "\$file" "\$work\/dump"$/ln -s "$file" "$work\/dump"/' "$repo_root/scripts/restore.sh" >"$scratch/broken/scripts/restore.sh"
+sed -e '/SET LOCAL log_min_messages/s/"SET LOCAL log_min_messages.*terse'"'"';"/""/' -e 's/ -v VERBOSITY=sqlstate -v SHOW_CONTEXT=never//' -e 's#>/dev/null 2>"$work/load.err"#>/dev/null#' "$repo_root/scripts/restore.sh" >"$broken_restore"
+chmod 0755 "$broken_restore"
+check 'negative: without the suppression, the failure is still reported' refused "$bad/leak-row.dump" 'rolled back' yes "$broken_restore"
+check 'negative: and the output holds the row' leaked "$scratch/restore.log"
+check 'negative: and so does the server log' server_log_leaked
+: >"$scratch/restore-all.log"
+sed '/DISABLE TRIGGER/d' "$repo_root/scripts/restore.sh" >"$broken_restore"
+check 'negative: with the triggers left on, queued requests make the load fail' refused "$dump" 'rolled back' yes "$broken_restore"
+# The private copy: the named file is overwritten once restore has started.
+# shellcheck disable=SC2016 # the patterns are literal text
+sed 's/^cp -- "\$file" "\$work\/dump"$/ln -s "$file" "$work\/dump"/' "$repo_root/scripts/restore.sh" >"$broken_restore"
 cp "$dump" "$scratch/changing.dump"
 export TT_SHIM=swap TT_SHIM_FILE="$scratch/changing.dump"
-check 'negative: without the private copy, a file replaced mid-restore is what gets read' refused "$scratch/changing.dump" 'not a complete database dump' yes "$scratch/broken/scripts/restore.sh"
+check 'negative: without the private copy, a file replaced mid-restore is what gets read' refused "$scratch/changing.dump" 'not a complete database dump' yes "$broken_restore"
+check 'the broken variants changed nothing' same_as "$scratch/snapshot.fresh"
 
-worker_before=$(docker inspect -f '{{.State.StartedAt}}' "$(cid worker)")
+# ── Restore with web and worker stopped: the rows can be compared exactly ──
 cp "$dump" "$scratch/changing.dump"
+if [ "$(uname -s)" = Darwin ]; then
+  /bin/chmod +a "$open_acl" "$scratch/restore-tmp"
+  export TT_SHIM_ACL_DIR="$scratch/restore-tmp"
+fi
 last=
 if TMPDIR=$scratch/restore-tmp TT_RESTORE_CONFIRM=yes make -s -C "$repo_root" restore FILE="$scratch/changing.dump" </dev/null >"$scratch/restore-ok.log" 2>&1; then pass 'make restore succeeds'; else last=$(tail -n 20 "$scratch/restore-ok.log"); fail 'make restore succeeds'; exit 1; fi
-unset TT_SHIM TT_SHIM_FILE
+unset TT_SHIM TT_SHIM_FILE TT_SHIM_ACL_DIR
 check 'and it read its private copy: the named file was replaced meanwhile' [ "$(cat "$scratch/changing.dump")" = swapped ]
 check 'no copy of a dump is left behind' empty_dir "$scratch/restore-tmp"
+if [ "$(uname -s)" = Darwin ]; then
+  check "restore's work directory and copy had no access list" not grep -Eq '^ *[0-9]+: ' "$scratch/work-acl.log"
+  check 'and the shim did look at them' grep -q 'tt-restore\..*/dump$' "$scratch/work-acl.log"
+else
+  skip "restore's work directory has no access list" 'macOS only'
+fi
 check 'the file was read in a container without a network' grep -q '^run --rm -i --network none --read-only .*pg_restore' "$argv_log"
-check 'all services healthy after the restore' poll 90 all_healthy
 snapshot >"$scratch/snapshot.b"
-if cmp -s "$scratch/snapshot.a" "$scratch/snapshot.b"; then pass 'counts, contents, sequences, constraints, triggers, owners, grants and migrations match the first stack'; else last=; fail 'the restored database matches the first stack'; diff "$scratch/snapshot.a" "$scratch/snapshot.b" | head -n 20; fi
-sed -n 's/^\(items\|users\|audit\|webauthn_credentials\|tracked_iocs\) \([0-9]*\).*/     \1 rows: \2/p' "$scratch/snapshot.b"
+if cmp -s "$scratch/snapshot.a" "$scratch/snapshot.b"; then pass 'every table and sequence, partitions, roles, constraints, triggers, owners, grants and migrations match the first stack'; else last=; fail 'the restored database matches the first stack'; diff "$scratch/snapshot.a" "$scratch/snapshot.b" | head -n 20; fi
+sed -nE 's/^rows (items|users|audit_log|poll_requests|integration_test_requests) ([0-9]+).*/     \1 rows: \2/p' "$scratch/snapshot.b"
+check 'the request queues and their counters match' queues_match
 check 'the web role reads the restored accounts' [ "$(sql 'SET ROLE tt_web; SELECT count(*) FROM tt.users')" = 1 ]
+check 'the web role can queue another request' [ "$(sql "SET ROLE tt_web; INSERT INTO tt.poll_requests (source_id) VALUES ('after-restore'); SELECT 'ok'")" = ok ]
+check 'and its counter moved, so the triggers are on again' [ "$(sql 'SELECT n FROM tt.poll_requests_pending')" = 4 ]
 check 'the web role can append to the audit log' [ "$(sql "SET ROLE tt_web; INSERT INTO tt.audit_log (action) VALUES ('after.restore') RETURNING 'ok'")" = ok ]
 check 'the worker role can add a row with the next id' [ "$(sql "SET ROLE tt_worker; INSERT INTO tt.iocs (type, value_norm) VALUES ('domain', 'after.example') RETURNING 'ok'")" = ok ]
-worker_started=$(docker inspect -f '{{.State.StartedAt}}' "$(cid worker)")
-check 'the worker was restarted by the restore' [ "$worker_started" != "$worker_before" ]
-# Only what the worker logged since that start.
-worker_opened() { grep -q '"worker sealed values resolved","opened":1,"failed":0' <<<"$("${compose[@]}" logs --no-color --since "$worker_started" worker 2>/dev/null)"; }
-check 'the restarted worker opens the sealed value with the saved key' poll 30 worker_opened
+if "$repo_root/scripts/unlock.sh" >"$scratch/unlock.log" 2>&1 && poll 90 all_healthy; then pass 'start the restored stack'; else fail 'start the restored stack'; redact <"$scratch/unlock.log" | tail -n 20; exit 1; fi
+check 'the worker opens the sealed value with the saved key' poll 30 worker_opened
 check 'https /healthz answers after the restore' curl --noproxy '*' -kfsS --max-time 5 -o /dev/null "https://127.0.0.1:$TT_PORT/healthz"
+
+# ── Restore on a running stack ────────────────────────────────────────────
+web_before=$(started_at web)
+check 'on a running stack a truncated dump is refused' refused "$bad/truncated.dump" 'not a complete database dump'
+check 'without stopping web' [ "$(started_at web)" = "$web_before" ]
+check 'a load that fails half way is rolled back there too' refused "$bad/orphan.dump" 'rolled back'
+check 'and web and worker come back healthy' poll 90 all_healthy
+worker_before=$(started_at worker)
+last=
+if TMPDIR=$scratch/restore-tmp TT_RESTORE_CONFIRM=yes make -s -C "$repo_root" restore FILE="$dump" </dev/null >>"$scratch/restore-ok.log" 2>&1; then pass 'make restore succeeds on the running stack'; else last=$(tail -n 20 "$scratch/restore-ok.log"); fail 'make restore succeeds on the running stack'; exit 1; fi
+check 'all services healthy after it' poll 90 all_healthy
+check 'the worker was restarted by the restore' [ "$(started_at worker)" != "$worker_before" ]
+check 'the restarted worker opens the sealed value' poll 30 worker_opened
 
 # ── FILE is taken as typed ────────────────────────────────────────────────
 marker=$scratch/expanded
