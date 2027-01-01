@@ -16,7 +16,7 @@ IMAGE ?= ghcr.io/theomegabit/threat-tracker
 GO_BUILD := CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(VERSION)" -o bin/threattracker ./cmd/threattracker
 
 .PHONY: help web build lint image sbom scan noshell config-e2e compose-e2e \
-        init up unlock down logs restart backup \
+        init up unlock down logs restart backup restore backup-e2e \
         config-validate config-show security-check require-compose \
         journey-e2e db-e2e config-versions-e2e secrets-e2e sealed-e2e keychain-e2e egress-e2e sources-e2e ui-e2e item-e2e rotate-key extract-corpus extract-e2e enrich-e2e grouping-e2e widgets-e2e integrations-e2e discussion-e2e websearch-e2e llm-e2e ioc-e2e ioc-providers-e2e ioc-view-e2e settings-e2e refdata rdap-bootstrap
 
@@ -123,8 +123,11 @@ logs: require-compose ## Follow service logs
 restart: require-compose ## Restart the stack
 	docker compose restart
 
-backup: ## Dump the database to ./backups (later card)
-	@echo "backup: arrives in P1 (DB card)" >&2; exit 1
+backup: require-compose ## Dump the database to ./backups (sensitive; see README, Backup and restore)
+	@./scripts/backup.sh
+
+restore: require-compose ## Replace the database with a dump: make restore FILE=backups/<name>.dump
+	@./scripts/restore.sh "$${FILE:-}"
 
 config-validate: ## Check config/threattracker.yaml
 	@if [ -x bin/threattracker ]; then exec bin/threattracker config validate; fi; \
@@ -148,6 +151,9 @@ security-check: ## Prove the security design on one isolated stack: exposure, co
 
 journey-e2e: ## Walk the user path in a real browser: setup, passkey, a fixture feed, golden counts, grouping, layout, drawer, mock integration, config round trip, retention
 	./scripts/journey-e2e.sh
+
+backup-e2e: ## Prove backup and restore: a seeded stack is backed up and restored into a fresh one, counts match, and failures leave nothing behind
+	./scripts/backup-e2e.sh
 
 # ── Helpers ───────────────────────────────────────────────────────────────
 

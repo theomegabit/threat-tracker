@@ -500,7 +500,40 @@ The web-search and discussion integrations from the dashboard also fill the Web 
 
 - Collected items, extracted data, accounts and the audit log are stored in PostgreSQL. Configuration is in the YAML file.
 - Item retention is configurable from **1 week to 7 years** (default 1 year). Items that match your watchlist are kept.
-- `make backup` writes a database dump. Back up `config/threattracker.yaml` along with it.
+- `make backup` writes a database dump; see below.
+
+### Backup and restore
+
+`make backup` (with the stack up) writes `backups/threattracker-<UTC time>-<n>.dump`: a `pg_dump` custom-format archive, in a directory of mode 0700, in a file of mode 0600, git-ignored and left out of image builds. A failed run leaves no dump (only `kill -9` can leave a `.partial.*` file behind).
+
+**The dump is sensitive and is not encrypted.** It holds password hashes, passkey records, session hashes with IP addresses and user agents, the audit log, and your tracked indicators and notes. It holds no database password, and no sealed value or key: those are outside the database. Encrypt it before it leaves the machine.
+
+Back these up along with it:
+
+| What | Why |
+|---|---|
+| `config/threattracker.yaml` | All settings. Every `sealed:v1:` value is in this file. Passkeys only work under the same `server.hostname`. |
+| The sealing private key: `secrets/worker_x25519.key`, or the Keychain item `worker_x25519.key` | The only thing that can open the sealed values. Without it `make init` refuses the config, and you have to remove the sealed values and enter those keys again. Keep it apart from the other two. |
+| Any other file in `./secrets/` that the config names with `file://`, and your Keychain or 1Password entries it references | Integration credentials. |
+| `certs/` | Only if you use your own TLS files. |
+
+The database passwords need no backup: a new install makes new ones.
+
+To restore, on a new clone:
+
+```bash
+# 1. Put back config/threattracker.yaml, ./secrets/ and, if used, ./certs/
+make init      # choose the same secrets option; existing keys are kept
+make up
+# 2. Load the dump
+make restore FILE=/path/to/threattracker-....dump
+```
+
+`make restore` **replaces the whole database**. It asks you to type `restore` (without a terminal, set `TT_RESTORE_CONFIRM=yes`), stops web and worker, loads the dump in one transaction (if that fails, the database is left as it was), then unlocks the stack, which also runs any newer migrations. Restore into the same or a newer release. Accounts, passwords and sessions go back to how they were at backup time, so a session you signed out of since then can be valid again until it expires; `docker exec --user postgres threattracker-postgres-1 psql -U postgres -d threattracker -c 'DELETE FROM tt.sessions'` signs everyone out.
+
+With the Keychain, the items are already there on the same Mac. To move to another Mac, write the key to a file without showing it (`(umask 077; security find-generic-password -s threattracker -a worker_x25519.key -w > worker_x25519.key)`), move it to `secrets/worker_x25519.key` on the new Mac before `make init`, which imports it, and delete both copies afterwards. This Keychain path is not covered by a test.
+
+`make backup-e2e` proves the round trip with the plain-files option: a seeded stack is backed up and restored into a fresh one, and the counts match.
 
 ## Testing
 
