@@ -7,7 +7,8 @@
 #
 # Usage: restore-filter.pl SPEC <data.sql >load.sql
 # SPEC describes the installed database, one fact per line:
-#   table NAME COL,COL,...   sequence NAME   version goose N   version river LINE N
+#   table NAME COL,COL,...   sequence NAME [history]
+#   version goose N   version river LINE N
 # Exit status is non-zero, and the output must not be used, unless the input
 # holds exactly those tables and sequences at exactly those schema versions.
 
@@ -16,19 +17,22 @@ use warnings;
 
 sub refuse { print STDERR "restore: @_; nothing was changed\n"; exit 1 }
 
-my (%columns, %sequences, %want_version);
+my (%columns, %sequences, %history_sequence, %want_version);
 open(my $spec, '<', $ARGV[0]) or refuse('cannot read the description of the installed database');
 while (my $line = <$spec>) {
   chomp $line;
   if    ($line =~ /\Atable (\w+) ([\w,]+)\z/) { $columns{$1} = $2 }
-  elsif ($line =~ /\Asequence (\w+)\z/)       { $sequences{$1} = 1 }
+  elsif ($line =~ /\Asequence (\w+)( history)?\z/) {
+    $sequences{$1} = 1;
+    $history_sequence{$1} = 1 if $2;
+  }
   elsif ($line =~ /\Aversion (.+)\z/)         { $want_version{$1} = 1 }
 }
 close $spec;
 refuse('the installed database has no tables; run "make up" first') unless %columns;
 
-# The migration history stays as the installed release wrote it; the dump's is
-# only compared with it.
+# The migration history, and the sequences that number its rows, stay as the
+# installed release wrote them; the dump's history is only compared with it.
 my %history = (goose_db_version => 1, river_migration => 1);
 
 binmode STDIN;
@@ -72,7 +76,7 @@ while (my $line = <STDIN>) {
     $seen_sequence{$1} = 1;
     # Not setval: it is never rolled back. ALTER SEQUENCE is, so a load that
     # fails later leaves the sequences alone too. Every sequence counts up by 1.
-    print "ALTER SEQUENCE tt.\"$1\" RESTART WITH ", $2 + ($3 eq 'true' ? 1 : 0), ";\n";
+    print "ALTER SEQUENCE tt.\"$1\" RESTART WITH ", $2 + ($3 eq 'true' ? 1 : 0), ";\n" unless $history_sequence{$1};
     next;
   }
   # The rest of a pg_restore script: read past, never passed on.

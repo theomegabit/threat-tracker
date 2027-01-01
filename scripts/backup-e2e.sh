@@ -172,6 +172,18 @@ snapshot() {
   sql "SELECT pg_get_userbyid(nspowner) || ' ' || (SELECT string_agg(a::text, ',' ORDER BY a::text) FROM unnest(coalesce(nspacl, acldefault('n', nspowner))) a) FROM pg_namespace WHERE nspname = 'tt'"
   sql "SELECT concat_ws(' ', 'migration', version_id, is_applied) FROM tt.goose_db_version ORDER BY id"
 }
+# reapply_migration: the newest history row again under a new id, as after a
+# migration was reverted and reapplied.
+reapply_migration() {
+  sql "WITH gone AS (DELETE FROM tt.goose_db_version WHERE id = (SELECT max(id) FROM tt.goose_db_version) RETURNING version_id, is_applied) INSERT INTO tt.goose_db_version (version_id, is_applied) SELECT version_id, is_applied FROM gone" >/dev/null
+}
+# next_migration: record one more migration, as an upgrade does, and remove it.
+next_migration() {
+  local made
+  made=$(sql "INSERT INTO tt.goose_db_version (version_id, is_applied) VALUES (999999, true) RETURNING 'ok'" 2>&1)
+  sql 'DELETE FROM tt.goose_db_version WHERE version_id = 999999' >/dev/null
+  [ "$made" = ok ]
+}
 same_as() {
   snapshot >"$scratch/snapshot.now"
   last=$(diff "$1" "$scratch/snapshot.now" | head -n 10)
@@ -559,6 +571,20 @@ check 'the web role can queue another request' [ "$(sql "SET ROLE tt_web; INSERT
 check 'and its counter moved, so the triggers are on again' [ "$(sql 'SELECT n FROM tt.poll_requests_pending')" = 4 ]
 check 'the web role can append to the audit log' [ "$(sql "SET ROLE tt_web; INSERT INTO tt.audit_log (action) VALUES ('after.restore') RETURNING 'ok'")" = ok ]
 check 'the worker role can add a row with the next id' [ "$(sql "SET ROLE tt_worker; INSERT INTO tt.iocs (type, value_norm) VALUES ('domain', 'after.example') RETURNING 'ok'")" = ok ]
+
+# An upgrade after a restore numbers its history row from this database's own
+# sequence, also where its history ids differ from the dump's.
+cp "$repo_root/scripts/restore.sh" "$broken_restore"
+# shellcheck disable=SC2016 # the patterns are literal text
+sed 's/ unless \$history_sequence{\$1};$/;/' "$repo_root/scripts/restore-filter.pl" >"$scratch/broken/scripts/restore-filter.pl"
+reapply_migration
+check 'negative: a restore that rewinds the history sequence still reports success' env TMPDIR="$scratch/restore-tmp" TT_RESTORE_CONFIRM=yes "$broken_restore" "$dump"
+check 'negative: and the next migration then cannot be recorded' not next_migration
+sql "SELECT setval(pg_get_serial_sequence('tt.goose_db_version', 'id'), (SELECT max(id) FROM tt.goose_db_version))" >/dev/null
+cp "$repo_root/scripts/restore-filter.pl" "$scratch/broken/scripts/"
+reapply_migration
+check 'a restore into a history with other ids succeeds' env TMPDIR="$scratch/restore-tmp" TT_RESTORE_CONFIRM=yes "$repo_root/scripts/restore.sh" "$dump"
+check 'and the next migration can be recorded' next_migration
 if "$repo_root/scripts/unlock.sh" >"$scratch/unlock.log" 2>&1 && poll 90 all_healthy; then pass 'start the restored stack'; else fail 'start the restored stack'; redact <"$scratch/unlock.log" | tail -n 20; exit 1; fi
 check 'the worker opens the sealed value with the saved key' poll 30 worker_opened
 check 'https /healthz answers after the restore' curl --noproxy '*' -kfsS --max-time 5 -o /dev/null "https://127.0.0.1:$TT_PORT/healthz"

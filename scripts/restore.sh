@@ -95,7 +95,12 @@ SELECT 'table ' || c.relname || ' ' || string_agg(a.attname, ',' ORDER BY a.attn
   FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
   JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = ''
   WHERE n.nspname = 'tt' AND c.relkind IN ('r', 'p') AND NOT c.relispartition GROUP BY c.relname;
-SELECT 'sequence ' || c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'tt' AND c.relkind = 'S';
+SELECT 'sequence ' || c.relname || CASE WHEN EXISTS (
+    SELECT 1 FROM pg_depend d JOIN pg_class t ON t.oid = d.refobjid
+    WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.refclassid = 'pg_class'::regclass
+      AND d.deptype IN ('a', 'i') AND t.relname IN ('goose_db_version', 'river_migration'))
+  THEN ' history' ELSE '' END
+  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'tt' AND c.relkind = 'S';
 SELECT 'version goose ' || version_id FROM tt.goose_db_version WHERE is_applied;
 SELECT 'version river ' || line || ' ' || version FROM tt.river_migration;
 " >"$work/spec"
