@@ -460,8 +460,10 @@ scn_provider() { # PROVIDER
   begin
   E_WEB=true PROVIDER=$1
   apply_config
-  # Two answers: the same results again must not add rows.
-  poll 40 cve_answered "$1" 2 || true
+  # Two answers: the same results again must not add rows. Without the second
+  # one nothing is proved, so a timeout fails the check.
+  p_done=0
+  poll 40 cve_answered "$1" 2 && p_done=1
   p_rows=$(web_rows)
   # One copy of the log for all the counts: requests keep arriving.
   local log
@@ -474,7 +476,7 @@ scn_provider() { # PROVIDER
 }
 for prov in brave tavily exa serpapi; do
   scn_provider "$prov"
-  chk_p() { last="rows $p_rows (complete $p_fields, dated $p_dated); requests $p_total, of them correct $p_good; first query: $p_first"; [ "$p_rows" = 2 ] && [ "$p_fields" = 2 ] && [ "$p_dated" = 1 ] && [ "$p_total" -ge 3 ] && [ "$p_good" = "$p_total" ] && [ "$p_first" = 'CVE-2031-3001' ]; }
+  chk_p() { last="second answer seen in time: $p_done; rows $p_rows (complete $p_fields, dated $p_dated); requests $p_total, of them correct $p_good; first query: $p_first"; [ "$p_done" = 1 ] && [ "$p_rows" = 2 ] && [ "$p_fields" = 2 ] && [ "$p_dated" = 1 ] && [ "$p_total" -ge 3 ] && [ "$p_good" = "$p_total" ] && [ "$p_first" = 'CVE-2031-3001' ]; }
   check "$prov: a lookup stores the two results for the known CVE (title, snippet, date, no markup, no duplicates); every request went to $prov.test only, with only its own key in its own place and the documented parameters, the KEV item first" chk_p
 done
 
@@ -709,7 +711,8 @@ scn_hostile() { # PROVIDER
   mode hostile
   E_WEB=true PROVIDER=${1:-brave}
   apply_config
-  poll 40 cve_answered "${1:-brave}" 1 || true
+  h_done=0
+  poll 40 cve_answered "${1:-brave}" 1 && h_done=1
   b_rows=$(web_rows)
   h_badurl=$(sql "SELECT count(*) FROM tt.discussions WHERE url !~ '^https?://' OR url LIKE '%@%'")
   h_urls=$(sql "SELECT string_agg(split_part(url, '/', 3), ' ' ORDER BY url) FROM tt.discussions WHERE platform = 'web'")
@@ -719,7 +722,7 @@ scn_hostile() { # PROVIDER
 }
 for prov in brave tavily exa serpapi; do
   scn_hostile "$prov"
-  chk_hs() { last="rows $b_rows ($h_urls); bad URLs $h_badurl; longest title and snippet $h_len; control characters or tags $h_ctl"; [ "$h_urls" = 'good.example.test long.example.test markup.example.test' ] && [ "$h_badurl" = 0 ] && [ "$h_len" = '300 500' ] && [ "$h_ctl" = 0 ]; }
+  chk_hs() { last="answer stored in time: $h_done; rows $b_rows ($h_urls); bad URLs $h_badurl; longest title and snippet $h_len; control characters or tags $h_ctl"; [ "$h_done" = 1 ] && [ "$h_urls" = 'good.example.test long.example.test markup.example.test' ] && [ "$h_badurl" = 0 ] && [ "$h_len" = '300 500' ] && [ "$h_ctl" = 0 ]; }
   check "$prov: javascript:, ftp:, data: and credential links are not stored; titles are cut to 300 and snippets to 500 characters; tags and control characters are removed" chk_hs
 done
 leak_url() { last="non-http(s) or credential URLs stored: $h_badurl"; [ "$h_badurl" -ge 1 ]; }
