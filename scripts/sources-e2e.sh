@@ -29,7 +29,7 @@ export BUILDX_CONFIG="$scratch/buildx"
 passed=0
 failed=0
 neg_ran=0 # negative proofs executed (expect_leak calls); a full run must end with neg_expected
-neg_expected=43 # the number of expect_leak calls in this file; update it when a proof is added or removed
+neg_expected=44 # the number of expect_leak calls in this file; update it when a proof is added or removed
 stack_up=0
 last=
 bg_pids=()
@@ -1173,9 +1173,10 @@ leak_buckets() { [ "${hosts_buckets_last:-0}" -ge 1 ]; }
 
 # ── Scenario: a flood of "Poll now" rows ──────────────────────────────────
 # A compromised web process inserts 10,000 distinct ids (inside one transaction,
-# so the worker cannot drain between rows). The table holds at most 1000; the
-# worker takes at most 100 a tick, drops what names no source, and the one real
-# source keeps being scheduled on time.
+# so the worker cannot drain between rows) and then holds that transaction open
+# for 8 s. The table holds at most 1000; the worker takes at most 100 a tick,
+# drops what names no source, and the one real source keeps being scheduled on
+# time, also while the transaction is open and holds the pending-count row.
 
 flood_warm() { [ "$(n_runs fx-flood)" -ge 3 ]; }
 flood_drained() { [ "$(sql "SELECT count(*) FROM tt.poll_requests")" = 0 ]; }
@@ -1189,7 +1190,7 @@ scn_flood() {
   sleep 3
   start=$(sql "SELECT clock_timestamp()")
   flood_base=$(sql "SELECT COALESCE(round(max(extract(epoch FROM gap))::numeric, 2)::text, 'none') FROM (SELECT started_at - lag(started_at) OVER (ORDER BY started_at) AS gap FROM tt.source_runs WHERE source_id='fx-flood' AND started_at < '$start'::timestamptz) g")
-  out=$(sql "SET ROLE tt_web; DO \$\$ DECLARE ok int := 0; BEGIN FOR i IN 1..10000 LOOP BEGIN INSERT INTO tt.poll_requests (source_id) VALUES ('bogus-' || i); ok := ok + 1; EXCEPTION WHEN check_violation THEN NULL; END; END LOOP; RAISE NOTICE 'accepted=%', ok; END \$\$")
+  out=$(sql "SET ROLE tt_web; DO \$\$ DECLARE ok int := 0; BEGIN FOR i IN 1..10000 LOOP BEGIN INSERT INTO tt.poll_requests (source_id) VALUES ('bogus-' || i); ok := ok + 1; EXCEPTION WHEN check_violation THEN NULL; END; END LOOP; PERFORM pg_sleep(8); RAISE NOTICE 'accepted=%', ok; END \$\$")
   flood_accepted=$(sed -n 's/.*accepted=\([0-9]*\).*/\1/p' <<<"$out")
   flood_drain=0
   poll 60 flood_drained && flood_drain=1
@@ -1209,6 +1210,7 @@ chk_flood() {
 }
 leak_flood_cap() { [ "${flood_accepted:-0}" -gt 1000 ]; }
 leak_flood_batch() { [ "${flood_batch_max:-0}" -gt 100 ]; }
+leak_flood_gap() { last="longest gap ${flood_gap:-none}s (${flood_base:-none}s before the flood)"; awk -v g="${flood_gap:-0}" -v b="${flood_base:-0}" 'BEGIN{exit !(g > b + 1.5)}'; }
 
 # ── Scenario: the cap under every isolation level ─────────────────────────
 # Ten concurrent sessions try 150 distinct inserts each (1500 against a cap of
@@ -1675,6 +1677,11 @@ if [ -z "${TT_SOURCES_E2E_ONLY-}" ]; then
     sql "ALTER TABLE tt.poll_requests ENABLE TRIGGER poll_requests_cap" >/dev/null
     expect_leak 'with the table cap disabled all 10,000 rows are accepted' leak_flood_cap
     expect_leak 'with batching removed the worker takes more than 100 rows in one tick' leak_flood_batch
+  fi
+  echo "negative: Poll now drained inside the scheduling loop"
+  if swap_break poll-inline; then
+    scn_flood
+    expect_leak 'with the drain in the scheduling loop an open flood transaction stops the real source being scheduled' leak_flood_gap
   fi
   echo "negative: the host cap only on the first URL"
   if swap_break gate-first-hop; then

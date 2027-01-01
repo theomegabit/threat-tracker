@@ -171,6 +171,27 @@ func (s *Scheduler) Run(ctx context.Context) error {
 	}()
 
 	s.maintain(ctx)
+	// "Poll now" requests are drained beside the scheduling loop, never in it:
+	// the delete waits on the row that counts pending requests, which a web
+	// transaction holds for as long as its insert is uncommitted.
+	var drain sync.WaitGroup
+	defer drain.Wait() // before river stops: the drain enqueues
+	if !broken("poll-inline") {
+		drain.Add(1)
+		go func() {
+			defer drain.Done()
+			t := time.NewTicker(s.Tick)
+			defer t.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-t.C:
+					s.drainPollRequests(ctx)
+				}
+			}
+		}()
+	}
 	tick := time.NewTicker(s.Tick)
 	defer tick.Stop()
 	daily := time.NewTicker(24 * time.Hour)
@@ -182,7 +203,9 @@ func (s *Scheduler) Run(ctx context.Context) error {
 		case <-daily.C:
 			s.maintain(ctx)
 		case <-tick.C:
-			s.drainPollRequests(ctx)
+			if broken("poll-inline") {
+				s.drainPollRequests(ctx) // the old behaviour
+			}
 			s.reconcile(ctx)
 			s.reportBuckets()
 		}
