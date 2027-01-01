@@ -225,6 +225,9 @@ ioc-providers-e2e: ## Prove the IOC lookup providers: fifteen fake providers, ke
 ioc-view-e2e: ## Prove the IOC Tracker view in a real browser: submit, list, detail panels, hits widget, Track from item detail, import and export, no indicator links, CSP
 	./scripts/ioc-view-e2e.sh
 
+postgres-upgrade-e2e: ## Prove a database from the previous postgres base opens on the current image
+	./scripts/postgres-upgrade-e2e.sh
+
 settings-e2e: ## Prove the settings pages in a real browser: each setting saves to the file, survives a reload, takes effect, is audited; hand edits show; refusals, audit page, config-file page, CSP
 	./scripts/settings-e2e.sh
 
@@ -242,7 +245,7 @@ rdap-bootstrap: ## Refresh the embedded IANA RDAP bootstrap files (needs the int
 		mv internal/ioctrack/rdapdata/$$f.json.new internal/ioctrack/rdapdata/$$f.json; \
 	done
 
-.PHONY: auth-e2e breached-verify breached-rebuild
+.PHONY: auth-e2e breached-verify breached-rebuild postgres-upgrade-e2e
 
 auth-e2e: ## Prove setup, passkeys, sessions, CSRF and HTTPS headers
 	./scripts/auth-e2e.sh

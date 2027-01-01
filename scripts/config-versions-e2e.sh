@@ -2,7 +2,7 @@
 # End-to-end proof for config_versions using the real migrations and watcher.
 set -euo pipefail
 
-postgres_image='postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73'
+postgres_image='postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325'
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 # shellcheck source=redact.sh
 . "$root/scripts/redact.sh"

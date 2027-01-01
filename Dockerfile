@@ -22,7 +22,7 @@
 # Stage 1: build the front end. `npm run build` writes web/dist, which the Go
 # stage embeds; web/dist is git-ignored, so it must be produced here.
 # ---------------------------------------------------------------------------
-FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS web-build
+FROM --platform=$BUILDPLATFORM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS web-build
 
 WORKDIR /src/web
 
@@ -39,13 +39,17 @@ RUN VITE_TT_BREAK="$VITE_TT_BREAK" npm run build
 # ---------------------------------------------------------------------------
 # Stage 2: build the Go binary with the front end embedded.
 # ---------------------------------------------------------------------------
-FROM golang:1.27-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS go-build
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS go-build
 
 # Stamped into the binary via -ldflags -X main.version (see `threattracker version`).
 ARG VERSION=dev
 # Go build tags. Empty for every real image; only the sealed-values end-to-end
 # suite sets it (to "e2e") to compile in its digest logging.
 ARG GO_TAGS=
+# Set by BuildKit: the platform being built for. The stage itself runs on the
+# build host and cross-compiles, so no emulation is needed.
+ARG TARGETOS
+ARG TARGETARCH
 
 WORKDIR /src
 
@@ -61,7 +65,7 @@ COPY . .
 # so a stale build cannot be picked up by mistake.
 COPY --from=web-build /src/web/dist ./web/dist
 
-RUN CGO_ENABLED=0 go build -trimpath -tags "${GO_TAGS}" -ldflags "-s -w -X main.version=${VERSION}" -o /out/threattracker ./cmd/threattracker
+RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -tags "${GO_TAGS}" -ldflags "-s -w -X main.version=${VERSION}" -o /out/threattracker ./cmd/threattracker
 
 # ---------------------------------------------------------------------------
 # Stage 3: runtime. Only the binary and the data notices are added to the distroless base.

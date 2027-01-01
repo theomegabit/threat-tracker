@@ -1,0 +1,19 @@
+# Opt-in: run published release images instead of building from this checkout.
+# Needs TT_VERSION (a release tag, matching the checked-out tag). See
+# docs/releasing.md. Without this file, compose builds locally as before.
+services:
+  web:
+    build: !reset null
+    image: &app ghcr.io/theomegabit/threat-tracker:${TT_VERSION:?set TT_VERSION to a release tag}
+  worker:
+    build: !reset null
+    image: *app
+  migrate:
+    build: !reset null
+    image: *app
+  postgres:
+    build: !reset null
+    image: ghcr.io/theomegabit/threat-tracker-postgres:${TT_VERSION:?set TT_VERSION to a release tag}
+  egress-proxy:
+    build: !reset null
+    image: ghcr.io/theomegabit/threat-tracker-egress-proxy:${TT_VERSION:?set TT_VERSION to a release tag}

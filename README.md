@@ -251,6 +251,8 @@ make help              # list every target
 
 The release images on GHCR (`ghcr.io/theomegabit/threat-tracker`, currently `linux/amd64` only) are not used by the quick start. See [docs/releasing.md](docs/releasing.md) for how to verify one.
 
+`make up` builds the images from your checkout. To run published release images instead, see [Run published images](docs/releasing.md#run-published-images).
+
 ## Secrets
 
 `make init` asks where secrets should live:
