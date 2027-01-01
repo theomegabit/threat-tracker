@@ -18,6 +18,19 @@ RUN apk add --no-cache git \
     && git checkout --detach b464c02dc079a541730affa3912dc1252618478f \
     && test "$(git describe --tags --exact-match HEAD)" = v1.0.1
 
+# v1.0.1 vendors golang.org/x/net v0.62.0, which has a HIGH vulnerability
+# (CVE-2026-97044). Move it to the fixed release and vendor again. The hashes
+# pin the resulting module files, and go.sum pins the content of every module,
+# so a different resolution or download fails the build. Drop this when the
+# Smokescreen pin carries the fix.
+RUN GOOS= GOARCH= go get golang.org/x/net@v0.64.0 \
+    && GOOS= GOARCH= go mod vendor \
+    && go mod verify \
+    && printf '%s  %s\n' \
+      7b5be34a936779fe7695131d350d9ac39333977fc5fee18ed60a2a0404dd3123 go.mod \
+      584f5bb138a01af8463fd43cab92d0b81907f4443ab6f38b854788c3396028e6 go.sum \
+      | sha256sum -c -
+
 # ttproxy is built inside the Smokescreen checkout so it uses that module's
 # vendored, hash-pinned dependencies and nothing is downloaded.
 COPY deploy/smokescreen/ttproxy/*.go /src/cmd/ttproxy/

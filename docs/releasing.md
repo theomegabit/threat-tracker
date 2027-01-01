@@ -36,6 +36,9 @@ carry SBOM and provenance attestations.
 GHCR creates a new package as private. After the first release that publishes
 it, set each new package's visibility to public in its package settings.
 
+CI builds all three for both platforms and fails on a fixable CRITICAL or HIGH
+finding, on every run; publishing waits for that.
+
 ## Verify a release
 
 Run this for each image, with the release's version:

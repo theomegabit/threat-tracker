@@ -31,7 +31,10 @@ updates:
         update-types: ["version-update:semver-major"]
 
   - package-ecosystem: docker
-    directory: "/"
+    directories:
+      - "/"
+      - "/deploy/postgres"
+      - "/deploy/smokescreen"
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
