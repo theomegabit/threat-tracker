@@ -1,19 +1,26 @@
 #!/usr/bin/env bash
-# ThreatTracker restore: replace the database with a `make backup` dump. Run by
-# `make restore FILE=backups/<name>.dump` on a stack that is up (README, "Backup
-# and restore").
+# ThreatTracker restore: replace the stored data with a `make backup` dump. Run
+# by `make restore FILE=backups/<name>.dump` on a stack that is up (README,
+# "Backup and restore").
 #
-#  1. Read the whole dump, so a truncated or unrelated file is refused before
-#     anything changes.
-#  2. Ask for confirmation (or TT_RESTORE_CONFIRM=yes without a terminal).
-#  3. Stop web and worker, so nothing writes or holds locks.
-#  4. Drop schema tt (every ThreatTracker object) and load the dump in ONE
-#     transaction: if anything fails, the database is left as it was.
-#  5. Run unlock.sh, which runs the migrations (a dump from an older release is
-#     brought up to date) and gives web and worker their secrets again.
+# The file is treated as data, never as a script. No SQL and no psql command in
+# it is run:
 #
-# The SQL goes over postgres's local socket (peer authentication): no password
-# is read. Honours COMPOSE_PROJECT_NAME and COMPOSE_FILE like docker compose.
+#  1. Copy the file into a private directory; only that copy is read.
+#  2. pg_restore turns it into text inside a throwaway container with no
+#     network, no volumes and a read-only filesystem.
+#  3. restore-filter.pl takes only the COPY data and sequence numbers out of that
+#     text and writes the statements itself. The dump must hold every table and
+#     sequence of the installed database, with the same columns and schema
+#     version, or nothing is touched.
+#  4. Ask for confirmation (or TT_RESTORE_CONFIRM=yes without a terminal).
+#  5. Stop web and worker, then in ONE transaction, as the schema's owner
+#     tt_migrate (not the superuser): drop the foreign keys, empty the tables,
+#     load the rows, add the foreign keys back (which checks the rows). The
+#     schema itself is never dropped. Any error rolls all of it back.
+#  6. Run unlock.sh, which gives web and worker their secrets again.
+#
+# Honours COMPOSE_PROJECT_NAME and COMPOSE_FILE like docker compose does.
 
 set -euo pipefail
 
@@ -41,6 +48,7 @@ holds_lock=0
 lock_file=$(dirname -- "$stage_dir")/.unlock.lock
 lock_timeout=${TT_UNLOCK_TIMEOUT:-180}
 restart_pending=0
+work=
 
 # Whatever ends the script after web and worker were stopped, they are started
 # and unlocked again (on a failed load, with the database as it was).
@@ -49,6 +57,10 @@ cleanup() {
   local status=$?
   trap - EXIT
   trap '' INT TERM
+  if [ -n "$work" ]; then
+    rm -f -- "$work/dump" "$work/spec" "$work/data.sql" "$work/rows.sql" "$work/load.sql"
+    rmdir -- "$work"
+  fi
   if [ "$holds_lock" -eq 1 ]; then
     release_lock
   fi
@@ -65,23 +77,50 @@ trap 'exit 143' TERM
 acquire_lock
 
 pg=$(postgres_container restore)
+image=$(docker inspect -f '{{.Image}}' "$pg")
 
-readable_dump "$pg" "$file" || {
+umask 077
+work=$(mktemp -d "${TMPDIR:-/tmp}/tt-restore.XXXXXX")
+cp -- "$file" "$work/dump"
+
+query() { docker exec -i --user postgres "$pg" psql -X -q -A -t -w -v ON_ERROR_STOP=1 -U postgres -d "$db_name" <<<"SET search_path = pg_catalog; $1"; }
+
+# What the installed release's database looks like.
+query "
+SELECT 'table ' || c.relname || ' ' || string_agg(a.attname, ',' ORDER BY a.attname)
+  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+  JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = ''
+  WHERE n.nspname = 'tt' AND c.relkind IN ('r', 'p') AND NOT c.relispartition GROUP BY c.relname;
+SELECT 'sequence ' || c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'tt' AND c.relkind = 'S';
+SELECT 'version goose ' || version_id FROM tt.goose_db_version WHERE is_applied;
+SELECT 'version river ' || line || ' ' || version FROM tt.river_migration;
+" >"$work/spec"
+
+docker run --rm -i --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+  --user 70:70 --pids-limit 64 --memory 512m --entrypoint pg_restore "$image" --data-only -f - \
+  <"$work/dump" >"$work/data.sql" || {
   printf 'restore: %s is not a complete database dump; nothing was changed\n' "$file" >&2
   exit 1
 }
-toc=$(docker exec -i --user postgres "$pg" pg_restore --list <"$file")
-if ! grep -Eq ' SCHEMA - tt ' <<<"$toc" || ! grep -Eq ' TABLE DATA tt users ' <<<"$toc"; then
-  printf 'restore: %s is not a ThreatTracker backup; nothing was changed\n' "$file" >&2
-  exit 1
-fi
+perl "$repo_root/scripts/restore-filter.pl" "$work/spec" <"$work/data.sql" >"$work/rows.sql" || exit 1
+
+# The statements around the rows, all from the installed database's catalog.
+foreign_keys="FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'tt' AND k.contype = 'f' AND k.conparentid = 0"
+{
+  printf '%s\n' 'BEGIN;' 'SET LOCAL ROLE tt_migrate;' 'SET LOCAL search_path = tt, pg_catalog;' "SET LOCAL client_encoding = 'UTF8';"
+  query "SELECT format('ALTER TABLE tt.%I DROP CONSTRAINT %I;', c.relname, k.conname) $foreign_keys;"
+  query "SELECT 'TRUNCATE ' || string_agg(format('tt.%I', c.relname), ', ') || ';' FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'tt' AND c.relkind IN ('r', 'p') AND NOT c.relispartition AND c.relname NOT IN ('goose_db_version', 'river_migration');"
+  cat "$work/rows.sql"
+  query "SELECT format('ALTER TABLE tt.%I ADD CONSTRAINT %I %s;', c.relname, k.conname, pg_get_constraintdef(k.oid)) $foreign_keys;"
+  printf 'COMMIT;\n'
+} >"$work/load.sql"
 
 if [ "${TT_RESTORE_CONFIRM:-}" != yes ]; then
   if [ ! -t 0 ]; then
-    printf 'restore: this REPLACES the whole database; set TT_RESTORE_CONFIRM=yes to do that without a terminal. Nothing was changed.\n' >&2
+    printf 'restore: this REPLACES all stored data; set TT_RESTORE_CONFIRM=yes to do that without a terminal. Nothing was changed.\n' >&2
     exit 2
   fi
-  printf 'This REPLACES the whole database of this stack with %s.\nEverything added since that backup is lost. Type "restore" to continue: ' "$file"
+  printf 'This REPLACES all ThreatTracker data in this stack with %s.\nEverything added since that backup is lost. Type "restore" to continue: ' "$file"
   answer=
   read -r answer || true
   if [ "$answer" != restore ]; then
@@ -96,17 +135,12 @@ if [ -n "$running" ]; then
 fi
 docker compose stop web worker >/dev/null
 
-# COMMIT is sent only when pg_restore succeeded. Without it psql reaches the end
-# of its input inside the transaction, which postgres then rolls back.
 require_lock
-{
-  printf 'BEGIN;\nDROP SCHEMA IF EXISTS tt CASCADE;\n'
-  docker exec -i --user postgres "$pg" pg_restore -f - <"$file" && printf 'COMMIT;\n'
-} | docker exec -i --user postgres "$pg" psql -X -q -w -v ON_ERROR_STOP=1 -U postgres -d "$db_name" >/dev/null || {
+docker exec -i --user postgres "$pg" psql -X -q -w -v ON_ERROR_STOP=1 -U postgres -d "$db_name" <"$work/load.sql" >/dev/null || {
   printf 'restore: loading failed; the transaction was rolled back and the database is unchanged\n' >&2
   exit 1
 }
 printf 'restore: the database now holds %s\n' "$file"
 
 # The EXIT trap releases the lock and then runs unlock.sh (which takes it).
-[ "$restart_pending" -eq 1 ] || printf 'restore: web and worker were not running; run "make up" (it applies any newer migrations)\n'
+[ "$restart_pending" -eq 1 ] || printf 'restore: web and worker were not running; run "make up"\n'

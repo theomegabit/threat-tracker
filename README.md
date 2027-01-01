@@ -504,7 +504,7 @@ The web-search and discussion integrations from the dashboard also fill the Web 
 
 ### Backup and restore
 
-`make backup` (with the stack up) writes `backups/threattracker-<UTC time>-<n>.dump`: a `pg_dump` custom-format archive, in a directory of mode 0700, in a file of mode 0600, git-ignored and left out of image builds. A failed run leaves no dump (only `kill -9` can leave a `.partial.*` file behind).
+`make backup` (with the stack up) writes `backups/threattracker-<UTC time>-<n>.dump`: a `pg_dump` custom-format archive, in a directory of mode 0700, in a file of mode 0600, git-ignored and left out of image builds. A failed run leaves no dump (only `kill -9` can leave a `.partial.*` file behind). `backups/` must be a real directory, not a symbolic link, that you own and nobody else can write to, or `make backup` refuses; the directories above it are trusted.
 
 **The dump is sensitive and is not encrypted.** It holds password hashes, passkey records, session hashes with IP addresses and user agents, the audit log, and your tracked indicators and notes. It holds no database password, and no sealed value or key: those are outside the database. Encrypt it before it leaves the machine.
 
@@ -529,11 +529,21 @@ make up
 make restore FILE=/path/to/threattracker-....dump
 ```
 
-`make restore` **replaces the whole database**. It asks you to type `restore` (without a terminal, set `TT_RESTORE_CONFIRM=yes`), stops web and worker, loads the dump in one transaction (if that fails, the database is left as it was), then unlocks the stack, which also runs any newer migrations. Restore into the same or a newer release. Accounts, passwords and sessions go back to how they were at backup time, so a session you signed out of since then can be valid again until it expires; `docker exec --user postgres threattracker-postgres-1 psql -U postgres -d threattracker -c 'DELETE FROM tt.sessions'` signs everyone out.
+`make restore` **replaces all stored data**: it empties every ThreatTracker table and loads the dump's rows into it. It asks you to type `restore` (without a terminal, set `TT_RESTORE_CONFIRM=yes`), stops web and worker, loads in one transaction (if that fails, the rows and sequence numbers are as they were), then unlocks the stack.
+
+The release you restore into must have the **same database schema** as the one that made the backup: install that release, restore, then upgrade. The dump must hold every table and sequence, with the same columns, or nothing is touched.
+
+What restore does with the file, and what it cannot promise:
+
+- **No SQL or `psql` command from the file is run.** `pg_restore` reads a private copy of it in a throwaway container with no network; only the row data and sequence numbers are taken from the result, and every statement is written by `scripts/restore-filter.pl` and `scripts/restore.sh` from the installed database. The database's structure, functions, roles and permissions do not come from the file.
+- **The rows themselves are trusted.** A dump is not signed. Someone who can edit one can add an account or passkey, change or remove any stored row, or queue work for the worker. A table with some of its rows missing looks complete. Restore only dumps you made and kept safe.
+- A flaw in `pg_restore` or in postgres' reading of row data is not ruled out, and a very large file can fill the disk. Restore writes a temporary copy of the dump and its contents under `$TMPDIR` (removed when it ends, except after `kill -9`).
+
+Accounts, passwords and sessions go back to how they were at backup time, so a session you signed out of since then can be valid again until it expires; `docker exec --user postgres threattracker-postgres-1 psql -U postgres -d threattracker -c 'DELETE FROM tt.sessions'` signs everyone out.
 
 With the Keychain, the items are already there on the same Mac. To move to another Mac, write the key to a file without showing it (`(umask 077; security find-generic-password -s threattracker -a worker_x25519.key -w > worker_x25519.key)`), move it to `secrets/worker_x25519.key` on the new Mac before `make init`, which imports it, and delete both copies afterwards. This Keychain path is not covered by a test.
 
-`make backup-e2e` proves the round trip with the plain-files option: a seeded stack is backed up and restored into a fresh one, and the counts match.
+`make backup-e2e` proves the round trip with the plain-files option (a seeded stack is backed up and restored into a fresh one, and the counts match) and that bad and crafted dumps change nothing.
 
 ## Testing
 

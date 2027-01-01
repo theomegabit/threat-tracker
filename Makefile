@@ -126,8 +126,13 @@ restart: require-compose ## Restart the stack
 backup: require-compose ## Dump the database to ./backups (sensitive; see README, Backup and restore)
 	@./scripts/backup.sh
 
-restore: require-compose ## Replace the database with a dump: make restore FILE=backups/<name>.dump
-	@./scripts/restore.sh "$${FILE:-}"
+# FILE must reach the script as typed. Make expands a command-line variable when
+# it exports it, so FILE='$$(shell ...)' would run: do not export it, and pass
+# its unexpanded text instead.
+unexport FILE
+restore: export TT_RESTORE_FILE = $(value FILE)
+restore: require-compose ## Replace the stored data with a dump: make restore FILE=backups/<name>.dump
+	@./scripts/restore.sh "$$TT_RESTORE_FILE"
 
 config-validate: ## Check config/threattracker.yaml
 	@if [ -x bin/threattracker ]; then exec bin/threattracker config validate; fi; \
