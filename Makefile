@@ -6,6 +6,22 @@
 # either chains its commands with `&&` or sets `set -euo pipefail` itself, so
 # a failure always fails the target on 3.81 and 4.x alike.
 
+# backup and restore take their inputs as typed, so that FILE='$(shell ...)' or
+# TT_BACKUP_DIR='$(...)' never runs. Make would expand a command-line variable
+# when it exports it to the script: each one those scripts read is replaced by
+# its unexpanded text (and still exported), and GNU make 4.4 must not copy the
+# original into MAKEFLAGS. This comes first, before anything can expand a
+# variable. Runs without backup or restore are left alone: other recipes paste
+# values such as VERSION into shell text, where unexpanded text would run.
+SCRIPT_INPUTS := FILE TMPDIR COMPOSE_FILE COMPOSE_PROJECT_NAME \
+    TT_BACKUP_DIR TT_RESTORE_FILE TT_RESTORE_CONFIRM TT_UNLOCK_TIMEOUT \
+    TT_CONFIG TT_CONFIG_DIR TT_CERTS_DIR TT_SECRETS_STORE TT_SECRETS_STAGE \
+    TT_BIND_ADDR TT_PORT TT_KEYCHAIN_FILE TT_KEYCHAIN_TEST_OS TT_E2E_HARNESS
+ifneq ($(filter backup restore,$(MAKECMDGOALS)),)
+$(foreach v,$(SCRIPT_INPUTS),$(if $(filter command line,$(origin $v)),$(eval override $v := $$(value $v))$(eval export $v)))
+MAKEOVERRIDES :=
+endif
+
 SHELL := /usr/bin/env bash
 .SHELLFLAGS := -eu -o pipefail -c
 .DEFAULT_GOAL := help
@@ -16,7 +32,7 @@ IMAGE ?= ghcr.io/theomegabit/threat-tracker
 GO_BUILD := CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(VERSION)" -o bin/threattracker ./cmd/threattracker
 
 .PHONY: help web build lint image sbom scan noshell config-e2e compose-e2e \
-        init up unlock down logs restart backup \
+        init up unlock down logs restart backup restore backup-e2e \
         config-validate config-show security-check require-compose \
         journey-e2e db-e2e config-versions-e2e secrets-e2e sealed-e2e keychain-e2e egress-e2e sources-e2e ui-e2e item-e2e rotate-key extract-corpus extract-e2e enrich-e2e grouping-e2e widgets-e2e integrations-e2e discussion-e2e websearch-e2e llm-e2e ioc-e2e ioc-providers-e2e ioc-view-e2e settings-e2e refdata rdap-bootstrap
 
@@ -127,8 +143,15 @@ logs: require-compose ## Follow service logs
 restart: require-compose ## Restart the containers (they come back locked: run make unlock)
 	$(COMPOSE) restart
 
-backup: ## Dump the database to ./backups (later card)
-	@echo "backup: arrives in P1 (DB card)" >&2; exit 1
+backup: require-compose ## Dump the database to ./backups (sensitive; see README, Backup and restore)
+	@./scripts/backup.sh
+
+# FILE must reach the script as typed, also when it comes from the environment:
+# do not export it, and pass its unexpanded text instead.
+unexport FILE
+restore: export TT_RESTORE_FILE = $(value FILE)
+restore: require-compose ## Replace the stored data with a dump: make restore FILE=backups/<name>.dump
+	@./scripts/restore.sh "$$TT_RESTORE_FILE"
 
 # The host CLI does not compile without web/dist (web/embed.go); the web role
 # refuses to start on this placeholder.
@@ -157,6 +180,9 @@ security-check: ## Prove the security design on one isolated stack: exposure, co
 
 journey-e2e: ## Walk the user path in a real browser: setup, passkey, a fixture feed, golden counts, grouping, layout, drawer, mock integration, config round trip, retention
 	./scripts/journey-e2e.sh
+
+backup-e2e: ## Prove backup and restore: a seeded stack is backed up and restored into a fresh one, counts match, and failures leave nothing behind
+	./scripts/backup-e2e.sh
 
 # ── Helpers ───────────────────────────────────────────────────────────────
 

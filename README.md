@@ -244,6 +244,8 @@ make restart           # restart the containers; they come back locked
 make unlock            # deliver startup secrets again
 make config-validate   # check config/threattracker.yaml
 make config-show       # print the effective config, secrets as references
+make backup            # dump the database to ./backups
+make restore FILE=...  # replace all data with a dump
 make help              # list every target
 ```
 
@@ -442,7 +444,46 @@ Things to know:
 
 ## Backup, restore and upgrade
 
-**Backup.** `make backup` is not available yet, and there is no supported restore procedure. Keep a private copy of `config/threattracker.yaml` and of your startup secrets (the `threattracker` Keychain items, or `./secrets/`).
+`make backup` (with the stack up) writes `backups/threattracker-<UTC time>-<n>.dump`: a `pg_dump` custom-format archive, in a directory of mode 0700, in a file of mode 0600, git-ignored and left out of image builds. A failed run leaves no dump (only `kill -9` can leave a `.partial.*` file behind). `backups/` must be a real directory, not a symbolic link, that you own and nobody else can write to, or `make backup` refuses; the directories above it are trusted. On macOS it also removes any access control list from that directory and from the new file (an ACL can grant access that the mode does not show), including one you set yourself.
+
+**The dump is sensitive and is not encrypted.** It holds password hashes, passkey records, session hashes with IP addresses and user agents, the audit log, and your tracked indicators and notes. It holds no database password, and no sealed value or key: those are outside the database. Encrypt it before it leaves the machine.
+
+Back these up along with it:
+
+| What | Why |
+|---|---|
+| `config/threattracker.yaml` | All settings. Every `sealed:v1:` value is in this file. Passkeys only work under the same `server.hostname`. |
+| The sealing private key: `secrets/worker_x25519.key`, or the Keychain item `worker_x25519.key` | The only thing that can open the sealed values. Without it `make init` refuses the config, and you have to remove the sealed values and enter those keys again. Keep it apart from the other two. |
+| Any other file in `./secrets/` that the config names with `file://`, and the Keychain entries it references | Integration credentials. |
+| `certs/` | Only if you use your own TLS files. |
+
+The database passwords need no backup: a new install makes new ones.
+
+To restore into your running stack, run only step 2 below. On a new machine, do both steps in a new clone:
+
+```bash
+# 1. Put back config/threattracker.yaml, ./secrets/ and, if used, ./certs/
+make init      # choose the same secrets option; existing keys are kept
+make up
+# 2. Load the dump
+make restore FILE=/path/to/threattracker-....dump
+```
+
+`make restore` **replaces all stored data**: it empties every ThreatTracker table and loads the dump's rows into it. The migration history, and its numbering, stay as the installed release wrote them. It asks you to type `restore` (without a terminal, set `TT_RESTORE_CONFIRM=yes`), stops web and worker, loads in one transaction with the application's table triggers off (the dump already holds their results), then unlocks the stack. If the load fails, the rows and sequence numbers are as they were. postgres quotes row values in its error messages, so restore prints only the error code and turns server logging off for that one transaction.
+
+The release you restore into must have the **same database schema** as the one that made the backup: install that release, restore, then upgrade. The dump must hold every table and sequence, with the same columns, or nothing is touched.
+
+What restore does with the file, and what it cannot promise:
+
+- **No SQL or `psql` command from the file is run.** `pg_restore` reads a private copy of it in a throwaway container with no network; only the row data and sequence numbers are taken from the result, and every statement is written by `scripts/restore-filter.pl` and `scripts/restore.sh` from the installed database. The database's structure, functions, roles and permissions do not come from the file.
+- **The rows themselves are trusted.** A dump is not signed. Someone who can edit one can add an account or passkey, change or remove any stored row, or queue work for the worker. A table with some of its rows missing looks complete. Restore only dumps you made and kept safe.
+- A flaw in `pg_restore` or in postgres' reading of row data is not ruled out, and a very large file can fill the disk. Restore writes a temporary copy of the dump and its contents under `$TMPDIR` (removed when it ends, except after `kill -9`); on macOS that directory's access control list is removed first.
+
+Accounts, passwords and sessions go back to how they were at backup time, so a session you signed out of since then can be valid again until it expires; `docker exec --user postgres threattracker-postgres-1 psql -U postgres -d threattracker -c 'DELETE FROM tt.sessions'` signs everyone out.
+
+With the Keychain, the items are already there on the same Mac. To move to another Mac, write the key to a file without showing it (`(umask 077; security find-generic-password -s threattracker -a worker_x25519.key -w > worker_x25519.key)`), move it to `secrets/worker_x25519.key` on the new Mac before `make init`, which imports it, and delete both copies afterwards. This Keychain path is not covered by a test.
+
+`make backup-e2e` proves the round trip with the plain-files option (a seeded stack is backed up and restored into a fresh one, and the counts match) and that bad and crafted dumps change nothing. CI runs it on Linux only, so its macOS access control list checks run only when it is run on a Mac.
 
 **Upgrade.** Your data, config and secrets are kept; database migrations run on start.
 
@@ -660,7 +701,7 @@ The web-search and discussion integrations from the dashboard also fill the Web 
 
 - Collected items, extracted data, accounts and the audit log are stored in PostgreSQL. Configuration is in the YAML file.
 - Item retention is configurable from **1 week to 7 years** (default 1 year). Items that match your watchlist are kept.
-- There is no backup command yet; see [Backup, restore and upgrade](#backup-restore-and-upgrade).
+- `make backup` writes a database dump; see [Backup, restore and upgrade](#backup-restore-and-upgrade).
 
 ## Testing
 
