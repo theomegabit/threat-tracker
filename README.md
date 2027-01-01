@@ -195,6 +195,8 @@ make down              # stop everything
 
 To reach it over a VPN, set `server.bind_addr` to your VPN interface address and `server.hostname` to the name you will use (passkeys are tied to that hostname), then run `make up` again.
 
+`make up` builds the images from your checkout. To run published release images instead, see [Run published images](docs/releasing.md#run-published-images).
+
 ## Secrets
 
 `make init` asks where secrets should live, and the first-run wizard lets you test or change the choice:

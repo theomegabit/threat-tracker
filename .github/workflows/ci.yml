@@ -1156,10 +1156,83 @@ jobs:
           path: trivy-report.txt
           if-no-files-found: warn
 
+  # Every published image is built for both platforms on every run, with the
+  # same attestations as a release, and nothing is pushed. No QEMU is set up:
+  # the Dockerfiles cross-compile, so an emulated step would fail here.
+  multiarch:
+    name: multiarch (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: app
+            context: .
+            dockerfile: Dockerfile
+            binaries: threattracker
+          - name: postgres
+            context: deploy/postgres
+            dockerfile: deploy/postgres/Dockerfile
+            binaries: ""
+          - name: egress-proxy
+            context: .
+            dockerfile: deploy/smokescreen/Dockerfile
+            binaries: ttproxy tcpcheck ttconfigcheck
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build linux/amd64 and linux/arm64 (no push)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          platforms: linux/amd64,linux/arm64
+          outputs: type=oci,dest=${{ runner.temp }}/image.tar
+          provenance: mode=max
+          sbom: true
+
+      - name: Check the image index has both platforms
+        run: |
+          mkdir "${RUNNER_TEMP}/oci"
+          tar -xf "${RUNNER_TEMP}/image.tar" -C "${RUNNER_TEMP}/oci"
+          cd "${RUNNER_TEMP}/oci"
+          digest=$(jq -r '.manifests[0].digest' index.json)
+          got=$(jq -r '.manifests[].platform | select(.os != "unknown") | .os + "/" + .architecture' "blobs/${digest/://}" | sort | paste -sd, -)
+          echo "platforms: ${got}"
+          test "${got}" = "linux/amd64,linux/arm64"
+
+      - name: Export the files of both platforms
+        if: matrix.binaries != ''
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          platforms: linux/amd64,linux/arm64
+          outputs: type=local,dest=${{ runner.temp }}/rootfs
+
+      - name: Check each binary is built for its platform
+        if: matrix.binaries != ''
+        env:
+          BINARIES: ${{ matrix.binaries }}
+        run: |
+          for binary in ${BINARIES}; do
+            amd=$(file -b "${RUNNER_TEMP}/rootfs/linux_amd64/${binary}")
+            arm=$(file -b "${RUNNER_TEMP}/rootfs/linux_arm64/${binary}")
+            printf '%s\n  amd64: %s\n  arm64: %s\n' "${binary}" "${amd}" "${arm}"
+            [[ ${amd} == *x86-64* ]]
+            [[ ${arm} == *aarch64* ]]
+          done
+
   publish:
-    name: publish
+    name: publish (${{ matrix.name }})
     needs:
       - image
+      - multiarch
     # Only release tags (v*) publish. Branches, PRs and main build, scan and make an SBOM, but never push.
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
@@ -1168,6 +1241,22 @@ jobs:
       contents: read
       packages: write
       id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: app
+            image: ghcr.io/theomegabit/threat-tracker
+            context: .
+            dockerfile: Dockerfile
+          - name: postgres
+            image: ghcr.io/theomegabit/threat-tracker-postgres
+            context: deploy/postgres
+            dockerfile: deploy/postgres/Dockerfile
+          - name: egress-proxy
+            image: ghcr.io/theomegabit/threat-tracker-egress-proxy
+            context: .
+            dockerfile: deploy/smokescreen/Dockerfile
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1192,11 +1281,13 @@ jobs:
         id: push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          context: .
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          platforms: linux/amd64,linux/arm64
           push: true
           tags: |
-            ghcr.io/theomegabit/threat-tracker:${{ github.ref_name }}
-            ghcr.io/theomegabit/threat-tracker:${{ github.sha }}
+            ${{ matrix.image }}:${{ github.ref_name }}
+            ${{ matrix.image }}:${{ github.sha }}
           build-args: |
             VERSION=${{ github.ref_name }}
           provenance: mode=max
@@ -1205,7 +1296,9 @@ jobs:
       - name: Install cosign
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
+      # --recursive signs the index and each platform's image under it.
       - name: Sign image by digest
         env:
+          IMAGE: ${{ matrix.image }}
           DIGEST: ${{ steps.push.outputs.digest }}
-        run: cosign sign --yes "ghcr.io/theomegabit/threat-tracker@${DIGEST}"
+        run: cosign sign --yes --recursive "${IMAGE}@${DIGEST}"
