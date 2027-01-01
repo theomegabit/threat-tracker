@@ -452,23 +452,31 @@ want_params() {
     serpapi) echo 'num=10,engine=google' ;;
   esac
 }
+# cve_answered PROVIDER N: the fixture CVE was searched N times and a later
+# request went out. A pass stores one candidate's answer before it searches the
+# next one, so the Nth answer is then in the database.
+cve_answered() { fx_log | awk -v h="$(host_of "$1")" -v want="$2" 'n >= want { later = 1 } $2 == h && $7 == "CVE-2031-3001" { n++ } END { exit !later }'; }
 scn_provider() { # PROVIDER
   begin
   E_WEB=true PROVIDER=$1
   apply_config
-  stored() { [ "$(web_rows)" -ge 2 ]; }
-  poll 30 stored || true
-  sleep 4 # more passes: the same results again must not add rows
+  # Two answers: the same results again must not add rows. Without the second
+  # one nothing is proved, so a timeout fails the check.
+  p_done=0
+  poll 40 cve_answered "$1" 2 && p_done=1
   p_rows=$(web_rows)
-  p_total=$(fx_count)
-  p_good=$(fx_log | awk -v h="$(host_of "$1")" -v m="$(want_method "$1")" -v k="$(want_keys "$1")" -v p="$(want_params "$1")" '$2 == h && $3 == m && $4 == 200 && $5 == k && $6 == p' | wc -l | tr -d ' ')
-  p_first=$(fx_log | head -n 1 | cut -d' ' -f7-)
+  # One copy of the log for all the counts: requests keep arriving.
+  local log
+  log=$(fx_log)
+  p_total=$(grep -c . <<<"$log")
+  p_good=$(awk -v h="$(host_of "$1")" -v m="$(want_method "$1")" -v k="$(want_keys "$1")" -v p="$(want_params "$1")" '$2 == h && $3 == m && $4 == 200 && $5 == k && $6 == p' <<<"$log" | wc -l | tr -d ' ')
+  p_first=$(head -n 1 <<<"$log" | cut -d' ' -f7-)
   p_fields=$(sql "SELECT count(*) FROM tt.discussions WHERE platform = 'web' AND group_key = 'CVE-2031-3001' AND url ~ '^http://' AND title <> '' AND snippet <> '' AND title !~ '[<>]' AND snippet !~ '[<>]'")
   p_dated=$(sql "SELECT count(*) FROM tt.discussions WHERE platform = 'web' AND posted_at BETWEEN now() - interval '4 days' AND now()")
 }
 for prov in brave tavily exa serpapi; do
   scn_provider "$prov"
-  chk_p() { last="rows $p_rows (complete $p_fields, dated $p_dated); requests $p_total, of them correct $p_good; first query: $p_first"; [ "$p_rows" = 2 ] && [ "$p_fields" = 2 ] && [ "$p_dated" = 1 ] && [ "$p_total" -ge 3 ] && [ "$p_good" = "$p_total" ] && [ "$p_first" = 'CVE-2031-3001' ]; }
+  chk_p() { last="second answer seen in time: $p_done; rows $p_rows (complete $p_fields, dated $p_dated); requests $p_total, of them correct $p_good; first query: $p_first"; [ "$p_done" = 1 ] && [ "$p_rows" = 2 ] && [ "$p_fields" = 2 ] && [ "$p_dated" = 1 ] && [ "$p_total" -ge 3 ] && [ "$p_good" = "$p_total" ] && [ "$p_first" = 'CVE-2031-3001' ]; }
   check "$prov: a lookup stores the two results for the known CVE (title, snippet, date, no markup, no duplicates); every request went to $prov.test only, with only its own key in its own place and the documented parameters, the KEV item first" chk_p
 done
 
@@ -696,16 +704,25 @@ for prov in brave tavily exa serpapi; do
   chk_h() { last="rows $b_rows; error: $b_err"; [ "$b_rows" = 0 ] && [ "$b_err" = 'request: the web search request failed' ]; }
   check "$prov: an answer over 1 MiB stores nothing and records a failure" chk_h
 done
+# Everything is read while the fixture still answers hostile: after a switch back
+# the next pass stores the normal results beside the hostile ones.
 scn_hostile() { # PROVIDER
-  scn_bad hostile "${1:-brave}"
+  begin
+  mode hostile
+  E_WEB=true PROVIDER=${1:-brave}
+  apply_config
+  h_done=0
+  poll 40 cve_answered "${1:-brave}" 1 && h_done=1
+  b_rows=$(web_rows)
   h_badurl=$(sql "SELECT count(*) FROM tt.discussions WHERE url !~ '^https?://' OR url LIKE '%@%'")
   h_urls=$(sql "SELECT string_agg(split_part(url, '/', 3), ' ' ORDER BY url) FROM tt.discussions WHERE platform = 'web'")
   h_len=$(sql "SELECT coalesce(max(length(title)), 0) || ' ' || coalesce(max(length(snippet)), 0) FROM tt.discussions")
   h_ctl=$(sql "SELECT count(*) FROM tt.discussions WHERE title ~ '[[:cntrl:]]' OR snippet ~ '[[:cntrl:]]' OR snippet LIKE '%<script%'")
+  mode normal
 }
 for prov in brave tavily exa serpapi; do
   scn_hostile "$prov"
-  chk_hs() { last="rows $b_rows ($h_urls); bad URLs $h_badurl; longest title and snippet $h_len; control characters or tags $h_ctl"; [ "$h_urls" = 'good.example.test long.example.test markup.example.test' ] && [ "$h_badurl" = 0 ] && [ "$h_len" = '300 500' ] && [ "$h_ctl" = 0 ]; }
+  chk_hs() { last="answer stored in time: $h_done; rows $b_rows ($h_urls); bad URLs $h_badurl; longest title and snippet $h_len; control characters or tags $h_ctl"; [ "$h_done" = 1 ] && [ "$h_urls" = 'good.example.test long.example.test markup.example.test' ] && [ "$h_badurl" = 0 ] && [ "$h_len" = '300 500' ] && [ "$h_ctl" = 0 ]; }
   check "$prov: javascript:, ftp:, data: and credential links are not stored; titles are cut to 300 and snippets to 500 characters; tags and control characters are removed" chk_hs
 done
 leak_url() { last="non-http(s) or credential URLs stored: $h_badurl"; [ "$h_badurl" -ge 1 ]; }
@@ -753,10 +770,11 @@ scn_off_broken() {
   off_calls=$(fx_count)
 }
 # The broken worker is already running: no fresh_worker here.
+# Read while the fixture still drops: the next successful pass clears last_error.
 scn_drop_broken() {
   drop_pass
-  mode normal
   drop_keyed=$(sql "SELECT count(*) FROM tt.integration_state s WHERE row_to_json(s)::text LIKE '%SPKEY-%'")
+  mode normal
 }
 expect_leak int-disabled 'with the toggle ignored a switched-off web search still searches' scn_off_broken leak_disabled
 expect_leak int-nocap 'with the cap check removed a cap of 6 lets more than 6 requests go out' scn_cap leak_cap
