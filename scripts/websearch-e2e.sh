@@ -452,17 +452,23 @@ want_params() {
     serpapi) echo 'num=10,engine=google' ;;
   esac
 }
+# cve_answered PROVIDER N: the fixture CVE was searched N times and a later
+# request went out. A pass stores one candidate's answer before it searches the
+# next one, so the Nth answer is then in the database.
+cve_answered() { fx_log | awk -v h="$(host_of "$1")" -v want="$2" 'n >= want { later = 1 } $2 == h && $7 == "CVE-2031-3001" { n++ } END { exit !later }'; }
 scn_provider() { # PROVIDER
   begin
   E_WEB=true PROVIDER=$1
   apply_config
-  stored() { [ "$(web_rows)" -ge 2 ]; }
-  poll 30 stored || true
-  sleep 4 # more passes: the same results again must not add rows
+  # Two answers: the same results again must not add rows.
+  poll 40 cve_answered "$1" 2 || true
   p_rows=$(web_rows)
-  p_total=$(fx_count)
-  p_good=$(fx_log | awk -v h="$(host_of "$1")" -v m="$(want_method "$1")" -v k="$(want_keys "$1")" -v p="$(want_params "$1")" '$2 == h && $3 == m && $4 == 200 && $5 == k && $6 == p' | wc -l | tr -d ' ')
-  p_first=$(fx_log | head -n 1 | cut -d' ' -f7-)
+  # One copy of the log for all the counts: requests keep arriving.
+  local log
+  log=$(fx_log)
+  p_total=$(grep -c . <<<"$log")
+  p_good=$(awk -v h="$(host_of "$1")" -v m="$(want_method "$1")" -v k="$(want_keys "$1")" -v p="$(want_params "$1")" '$2 == h && $3 == m && $4 == 200 && $5 == k && $6 == p' <<<"$log" | wc -l | tr -d ' ')
+  p_first=$(head -n 1 <<<"$log" | cut -d' ' -f7-)
   p_fields=$(sql "SELECT count(*) FROM tt.discussions WHERE platform = 'web' AND group_key = 'CVE-2031-3001' AND url ~ '^http://' AND title <> '' AND snippet <> '' AND title !~ '[<>]' AND snippet !~ '[<>]'")
   p_dated=$(sql "SELECT count(*) FROM tt.discussions WHERE platform = 'web' AND posted_at BETWEEN now() - interval '4 days' AND now()")
 }
@@ -696,12 +702,20 @@ for prov in brave tavily exa serpapi; do
   chk_h() { last="rows $b_rows; error: $b_err"; [ "$b_rows" = 0 ] && [ "$b_err" = 'request: the web search request failed' ]; }
   check "$prov: an answer over 1 MiB stores nothing and records a failure" chk_h
 done
+# Everything is read while the fixture still answers hostile: after a switch back
+# the next pass stores the normal results beside the hostile ones.
 scn_hostile() { # PROVIDER
-  scn_bad hostile "${1:-brave}"
+  begin
+  mode hostile
+  E_WEB=true PROVIDER=${1:-brave}
+  apply_config
+  poll 40 cve_answered "${1:-brave}" 1 || true
+  b_rows=$(web_rows)
   h_badurl=$(sql "SELECT count(*) FROM tt.discussions WHERE url !~ '^https?://' OR url LIKE '%@%'")
   h_urls=$(sql "SELECT string_agg(split_part(url, '/', 3), ' ' ORDER BY url) FROM tt.discussions WHERE platform = 'web'")
   h_len=$(sql "SELECT coalesce(max(length(title)), 0) || ' ' || coalesce(max(length(snippet)), 0) FROM tt.discussions")
   h_ctl=$(sql "SELECT count(*) FROM tt.discussions WHERE title ~ '[[:cntrl:]]' OR snippet ~ '[[:cntrl:]]' OR snippet LIKE '%<script%'")
+  mode normal
 }
 for prov in brave tavily exa serpapi; do
   scn_hostile "$prov"
