@@ -1173,44 +1173,87 @@ leak_buckets() { [ "${hosts_buckets_last:-0}" -ge 1 ]; }
 
 # ── Scenario: a flood of "Poll now" rows ──────────────────────────────────
 # A compromised web process inserts 10,000 distinct ids (inside one transaction,
-# so the worker cannot drain between rows) and then holds that transaction open
-# for 8 s. The table holds at most 1000; the worker takes at most 100 a tick,
-# drops what names no source, and the one real source keeps being scheduled on
-# time, also while the transaction is open and holds the pending-count row.
+# so the worker cannot drain between rows). The table holds at most 1000; the
+# worker takes at most 100 a tick, drops what names no source, and the one real
+# source keeps being scheduled on time, also while that transaction is open: it
+# is held until the worker's drain is seen waiting for its lock (the
+# pending-count row), and then for another 8 s.
 
 flood_warm() { [ "$(n_runs fx-flood)" -ge 3 ]; }
 flood_drained() { [ "$(sql "SELECT count(*) FROM tt.poll_requests")" = 0 ]; }
-scn_flood() {
+is_num() { [[ ${1-} =~ ^[0-9]+(\.[0-9]+)?$ ]]; }
+# flood_runs_in FROM [TO]: runs of the real source started between two epoch times.
+flood_runs_in() { sql "SELECT count(*) FROM tt.source_runs WHERE source_id='fx-flood' AND started_at > to_timestamp($1)${2:+ AND started_at <= to_timestamp($2)}"; }
+flood_recovered() { local n; n=$(flood_runs_in "$flood_released") && is_num "$n" && [ "$n" -ge 2 ]; }
+scn_flood() { # [nohold: the counter is off, so there is no lock to wait for]
+  flood_ok=0 flood_accepted='' flood_drain=0 flood_bogus_jobs='' flood_batch_max=''
+  flood_base='' flood_gap='' flood_runs='' flood_lockwait=0 flood_held='' flood_released='' flood_held_runs='' flood_after_runs=''
   reset_state
   fx_mode flood.test /flood.xml 0 0 0
   src fx-flood feed http://flood.test/flood.xml | set_sources
-  flood_ok=0
   poll 30 flood_warm || return 0
-  local start out
+  local start out hold=true
+  [ "${1-}" = nohold ] && hold=false
   sleep 3
-  start=$(sql "SELECT clock_timestamp()")
-  flood_base=$(sql "SELECT COALESCE(round(max(extract(epoch FROM gap))::numeric, 2)::text, 'none') FROM (SELECT started_at - lag(started_at) OVER (ORDER BY started_at) AS gap FROM tt.source_runs WHERE source_id='fx-flood' AND started_at < '$start'::timestamptz) g")
-  out=$(sql "SET ROLE tt_web; DO \$\$ DECLARE ok int := 0; BEGIN FOR i IN 1..10000 LOOP BEGIN INSERT INTO tt.poll_requests (source_id) VALUES ('bogus-' || i); ok := ok + 1; EXCEPTION WHEN check_violation THEN NULL; END; END LOOP; PERFORM pg_sleep(8); RAISE NOTICE 'accepted=%', ok; END \$\$")
+  start=$(sql "SELECT clock_timestamp()") || return 0
+  flood_base=$(sql "SELECT COALESCE(round(max(extract(epoch FROM gap))::numeric, 2)::text, 'none') FROM (SELECT started_at - lag(started_at) OVER (ORDER BY started_at) AS gap FROM tt.source_runs WHERE source_id='fx-flood' AND started_at < '$start'::timestamptz) g") || return 0
+  # One transaction (one -c). The wait runs as postgres, which sees the worker's
+  # statement; the rows and the lock stay until the transaction ends.
+  out=$(sql "SET ROLE tt_web;
+DO \$\$ DECLARE ok int := 0; BEGIN FOR i IN 1..10000 LOOP BEGIN INSERT INTO tt.poll_requests (source_id) VALUES ('bogus-' || i); ok := ok + 1; EXCEPTION WHEN check_violation THEN NULL; END; END LOOP; RAISE NOTICE 'accepted=%', ok; END \$\$;
+RESET ROLE;
+DO \$\$ DECLARE deadline timestamptz := clock_timestamp() + interval '30 seconds'; BEGIN
+  IF NOT $hold THEN RETURN; END IF;
+  LOOP
+    PERFORM pg_stat_clear_snapshot();
+    EXIT WHEN EXISTS (SELECT 1 FROM pg_stat_activity a WHERE a.query LIKE '%DELETE FROM tt.poll_requests%' AND a.pid <> pg_backend_pid() AND pg_backend_pid() = ANY(pg_blocking_pids(a.pid)));
+    IF clock_timestamp() > deadline THEN RAISE EXCEPTION 'the drain never waited for the insert'; END IF;
+    PERFORM pg_sleep(0.05);
+  END LOOP;
+  RAISE NOTICE 'held=%', extract(epoch FROM clock_timestamp());
+  PERFORM pg_sleep(8);
+  RAISE NOTICE 'released=%', extract(epoch FROM clock_timestamp());
+END \$\$") || { redact <<<"$out" | tail -n 5; return 0; }
   flood_accepted=$(sed -n 's/.*accepted=\([0-9]*\).*/\1/p' <<<"$out")
-  flood_drain=0
   poll 60 flood_drained && flood_drain=1
-  sleep 4
-  flood_bogus_jobs=$(sql "SELECT count(*) FROM tt.river_job WHERE args->>'source_id' LIKE 'bogus-%'")
-  flood_gap=$(sql "SELECT COALESCE(round(max(extract(epoch FROM gap))::numeric, 2)::text, 'none') FROM (SELECT started_at - lag(started_at) OVER (ORDER BY started_at) AS gap FROM tt.source_runs WHERE source_id='fx-flood' AND started_at >= (SELECT max(started_at) FROM tt.source_runs WHERE source_id='fx-flood' AND started_at < '$start'::timestamptz)) g")
-  flood_runs=$(sql "SELECT count(*) FROM tt.source_runs WHERE source_id='fx-flood' AND started_at >= '$start'::timestamptz")
+  if [ "$hold" = true ]; then
+    flood_held=$(sed -n 's/.*held=\([0-9.]*\).*/\1/p' <<<"$out")
+    flood_released=$(sed -n 's/.*released=\([0-9.]*\).*/\1/p' <<<"$out")
+    is_num "$flood_held" && is_num "$flood_released" || return 0
+    flood_lockwait=1
+    # Scheduling must be seen again after the commit before anything is measured.
+    poll 30 flood_recovered || return 0
+    flood_held_runs=$(flood_runs_in "$flood_held" "$flood_released") || return 0
+    flood_after_runs=$(flood_runs_in "$flood_released") || return 0
+  else
+    sleep 4
+  fi
+  flood_bogus_jobs=$(sql "SELECT count(*) FROM tt.river_job WHERE args->>'source_id' LIKE 'bogus-%'") || return 0
+  flood_gap=$(sql "SELECT COALESCE(round(max(extract(epoch FROM gap))::numeric, 2)::text, 'none') FROM (SELECT started_at - lag(started_at) OVER (ORDER BY started_at) AS gap FROM tt.source_runs WHERE source_id='fx-flood' AND started_at >= (SELECT max(started_at) FROM tt.source_runs WHERE source_id='fx-flood' AND started_at < '$start'::timestamptz)) g") || return 0
+  flood_runs=$(sql "SELECT count(*) FROM tt.source_runs WHERE source_id='fx-flood' AND started_at >= '$start'::timestamptz") || return 0
   flood_batch_max=$(log_ints 'e2e poll batch' | sort -n | tail -n 1)
   flood_ok=1
   set_sources_none
   sleep 2
 }
+# The schedule numbers are all there and are numbers: the drain was seen
+# waiting, and runs were seen again after the commit.
+flood_measured() {
+  [ "$flood_ok" = 1 ] && [ "$flood_lockwait" = 1 ] && is_num "$flood_gap" && is_num "$flood_base" && is_num "$flood_runs" &&
+    is_num "$flood_held_runs" && is_num "$flood_after_runs" && [ "$flood_after_runs" -ge 2 ]
+}
 chk_flood() {
-  last="inserted $flood_accepted of 10000 (table cap 1000); drained=$flood_drain; River jobs for bogus ids: $flood_bogus_jobs; largest batch taken: ${flood_batch_max:-none}; longest gap between runs of the real source: ${flood_gap}s over $flood_runs runs (${flood_base}s before the flood)"
+  last="inserted $flood_accepted of 10000 (table cap 1000); drained=$flood_drain; River jobs for bogus ids: $flood_bogus_jobs; largest batch taken: ${flood_batch_max:-none}; longest gap between runs of the real source: ${flood_gap}s over $flood_runs runs (${flood_base}s before the flood); drain seen waiting: $flood_lockwait; runs while held 8 s: ${flood_held_runs:-none}, after the commit: ${flood_after_runs:-none}"
   [ "$flood_ok" = 1 ] && [ "$flood_accepted" -ge 1 ] && [ "$flood_accepted" -le 1000 ] && [ "$flood_drain" = 1 ] && [ "$flood_bogus_jobs" = 0 ] &&
-    [ "${flood_batch_max:-0}" -ge 1 ] && [ "${flood_batch_max:-0}" -le 100 ] && [ "$flood_gap" != none ] && [ "$flood_base" != none ] && awk -v g="$flood_gap" -v b="$flood_base" -v n="$flood_runs" 'BEGIN{exit !(g <= b + 1.5 && n >= 3)}'
+    [ "${flood_batch_max:-0}" -ge 1 ] && [ "${flood_batch_max:-0}" -le 100 ] && flood_measured && [ "$flood_held_runs" -ge 2 ] && awk -v g="$flood_gap" -v b="$flood_base" -v n="$flood_runs" 'BEGIN{exit !(g <= b + 1.5 && n >= 3)}'
 }
 leak_flood_cap() { [ "${flood_accepted:-0}" -gt 1000 ]; }
 leak_flood_batch() { [ "${flood_batch_max:-0}" -gt 100 ]; }
-leak_flood_gap() { last="longest gap ${flood_gap:-none}s (${flood_base:-none}s before the flood)"; awk -v g="${flood_gap:-0}" -v b="${flood_base:-0}" 'BEGIN{exit !(g > b + 1.5)}'; }
+# At most one run, already queued, starts while the drain waits in the loop.
+leak_flood_gap() {
+  last="longest gap ${flood_gap:-none}s (${flood_base:-none}s before the flood); drain seen waiting: $flood_lockwait; runs while held: ${flood_held_runs:-none}, after: ${flood_after_runs:-none}"
+  flood_measured && [ "$flood_held_runs" -le 1 ] && awk -v g="$flood_gap" -v b="$flood_base" 'BEGIN{exit !(g > b + 1.5)}'
+}
 
 # ── Scenario: the cap under every isolation level ─────────────────────────
 # Ten concurrent sessions try 150 distinct inserts each (1500 against a cap of
@@ -1673,7 +1716,7 @@ if [ -z "${TT_SOURCES_E2E_ONLY-}" ]; then
   echo "negative: no cap on pending Poll now rows, no batch limit"
   if swap_break poll-unbounded; then
     sql "ALTER TABLE tt.poll_requests DISABLE TRIGGER poll_requests_cap" >/dev/null
-    scn_flood
+    scn_flood nohold
     sql "ALTER TABLE tt.poll_requests ENABLE TRIGGER poll_requests_cap" >/dev/null
     expect_leak 'with the table cap disabled all 10,000 rows are accepted' leak_flood_cap
     expect_leak 'with batching removed the worker takes more than 100 rows in one tick' leak_flood_batch
