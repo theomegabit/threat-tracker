@@ -170,7 +170,7 @@ ThreatTracker is meant to run on a laptop or behind a VPN, but it is built as if
   - A CSP with no inline scripts and no third-party origins.
   - HSTS, `frame-ancestors 'none'`, and a deny-all `Permissions-Policy`.
 - **Audit log.** An append-only record of sign-ins, configuration changes, secret changes and exports.
-- **Supply chain.** Images are pinned by digest, scanned in CI, shipped with an SBOM, and signed with cosign.
+- **Supply chain.** Base images are pinned by digest, and CI scans the images it builds. Images are built from your checkout and are not pushed to a registry.
 
 ## Quick start
 
@@ -251,9 +251,7 @@ make help              # list every target
 
 **Locked services.** Secrets are held only in memory. After a restart of Docker, your machine or a container, the services that need secrets report *locked*: run `tt unlock` (or `make unlock`).
 
-The release images on GHCR (`ghcr.io/theomegabit/threat-tracker`, currently `linux/amd64` only) are not used by the quick start. See [docs/releasing.md](docs/releasing.md) for how to verify one.
-
-`make up` builds the images from your checkout. To run published release images instead, see [Run published images](docs/releasing.md#run-published-images).
+`make up` builds the images from your checkout. They are for local use and are not pushed to any registry.
 
 ## Secrets
 

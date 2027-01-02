@@ -4,8 +4,6 @@ on:
   push:
     branches:
       - "**"
-    tags:
-      - "v*"
   pull_request:
     branches:
       - main
@@ -13,13 +11,10 @@ on:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
-
-env:
-  REGISTRY: ghcr.io
 
 jobs:
   lint:
@@ -1147,13 +1142,13 @@ jobs:
         with:
           context: .
           load: true
-          tags: ghcr.io/theomegabit/threat-tracker:${{ github.sha }}
+          tags: threattracker:${{ github.sha }}
           build-args: |
             VERSION=${{ github.sha }}
 
       - name: Verify image has no shell
         env:
-          IMAGE: ghcr.io/theomegabit/threat-tracker:${{ github.sha }}
+          IMAGE: threattracker:${{ github.sha }}
         run: |
           if docker run --rm --entrypoint sh "${IMAGE}" -c true; then
             echo "image has a shell"
@@ -1164,7 +1159,7 @@ jobs:
       - name: Generate SBOM
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
-          image: ghcr.io/theomegabit/threat-tracker:${{ github.sha }}
+          image: threattracker:${{ github.sha }}
           format: spdx-json
           artifact-name: sbom
           output-file: ${{ runner.temp }}/sbom.spdx.json
@@ -1174,7 +1169,7 @@ jobs:
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: image
-          image-ref: ghcr.io/theomegabit/threat-tracker:${{ github.sha }}
+          image-ref: threattracker:${{ github.sha }}
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: "1"
@@ -1184,7 +1179,7 @@ jobs:
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: image
-          image-ref: ghcr.io/theomegabit/threat-tracker:${{ github.sha }}
+          image-ref: threattracker:${{ github.sha }}
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           format: table
@@ -1199,9 +1194,9 @@ jobs:
           path: trivy-report.txt
           if-no-files-found: warn
 
-  # Every published image is built once for both platforms on every run, with its
-  # attestations, and scanned (image-build.yml). publish copies exactly that
-  # index to the registry, so nothing is rebuilt after the scan.
+  # Every image is built once for both platforms on every run and scanned
+  # (image-build.yml). The checks below use that exact archive; nothing is
+  # rebuilt after the scan.
   multiarch-app:
     name: multiarch-app
     uses: ./.github/workflows/image-build.yml
@@ -1229,70 +1224,8 @@ jobs:
       dockerfile: deploy/smokescreen/Dockerfile
       binaries: ttproxy tcpcheck ttconfigcheck
 
-  # The publish step, rehearsed on every run against a throwaway local registry:
-  # same archive, same script, and the digest must not change.
-  promote-rehearsal:
-    name: promote-rehearsal (${{ matrix.name }})
-    needs:
-      - multiarch-app
-      - multiarch-postgres
-      - multiarch-egress-proxy
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: app
-            artifact_id: ${{ needs.multiarch-app.outputs.artifact_id }}
-            archive_sha256: ${{ needs.multiarch-app.outputs.archive_sha256 }}
-            index_digest: ${{ needs.multiarch-app.outputs.index_digest }}
-          - name: postgres
-            artifact_id: ${{ needs.multiarch-postgres.outputs.artifact_id }}
-            archive_sha256: ${{ needs.multiarch-postgres.outputs.archive_sha256 }}
-            index_digest: ${{ needs.multiarch-postgres.outputs.index_digest }}
-          - name: egress-proxy
-            artifact_id: ${{ needs.multiarch-egress-proxy.outputs.artifact_id }}
-            archive_sha256: ${{ needs.multiarch-egress-proxy.outputs.archive_sha256 }}
-            index_digest: ${{ needs.multiarch-egress-proxy.outputs.index_digest }}
-    services:
-      registry:
-        image: registry:3@sha256:b16f50434f3fc0f545c4b340b166b0d80f229c027859729bff1407396d006586
-        ports:
-          - 5000:5000
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Require the scan job's artifact ID
-        env:
-          ARTIFACT_ID: ${{ matrix.artifact_id }}
-        run: '[[ ${ARTIFACT_ID} =~ ^[0-9]+$ ]] || { echo "no artifact ID from the scan job"; exit 1; }'
-
-      - name: Get the scanned archive
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          artifact-ids: ${{ matrix.artifact_id }}
-          path: ${{ runner.temp }}
-
-      - name: Promote to the local registry
-        env:
-          TT_PROMOTE_INSECURE: "1"
-          NAME: ${{ matrix.name }}
-          SHA256: ${{ matrix.archive_sha256 }}
-          INDEX: ${{ matrix.index_digest }}
-        run: scripts/release-promote.sh "${RUNNER_TEMP}/image.tar" "${SHA256}" "${INDEX}" "localhost:5000/${NAME}:rehearsal" "localhost:5000/${NAME}:${GITHUB_SHA}"
-
-      - name: Check that a swapped archive is refused
-        env:
-          TT_PROMOTE_INSECURE: "1"
-          NAME: ${{ matrix.name }}
-          SHA256: ${{ matrix.archive_sha256 }}
-          INDEX: ${{ matrix.index_digest }}
-        run: scripts/release-swap-check.sh "${RUNNER_TEMP}/image.tar" "${SHA256}" "${INDEX}" "localhost:5000/${NAME}"
-
-  # A database from the previous postgres base must open on the image that
-  # would be published, on both architectures, each on native hardware.
+  # A database from the previous postgres base must open on the image this
+  # run builds, on both architectures, each on native hardware.
   postgres-upgrade:
     name: postgres-upgrade (${{ matrix.arch }})
     needs:
@@ -1332,92 +1265,3 @@ jobs:
           scripts/release-platform.sh "${RUNNER_TEMP}/image.tar" "${ARCH}" "${RUNNER_TEMP}/platform.tar" "scan/postgres:${ARCH}"
           docker load --quiet --input "${RUNNER_TEMP}/platform.tar"
           scripts/postgres-upgrade-e2e.sh "scan/postgres:${ARCH}"
-
-  publish:
-    name: publish (${{ matrix.name }})
-    needs:
-      - image
-      - multiarch-app
-      - multiarch-postgres
-      - multiarch-egress-proxy
-      - promote-rehearsal
-      - postgres-upgrade
-    # Only release tags (v*) publish. Branches, PRs and main build, scan and make an SBOM, but never push.
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      packages: write
-      id-token: write
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: app
-            image: ghcr.io/theomegabit/threat-tracker
-            artifact_id: ${{ needs.multiarch-app.outputs.artifact_id }}
-            archive_sha256: ${{ needs.multiarch-app.outputs.archive_sha256 }}
-            index_digest: ${{ needs.multiarch-app.outputs.index_digest }}
-          - name: postgres
-            image: ghcr.io/theomegabit/threat-tracker-postgres
-            artifact_id: ${{ needs.multiarch-postgres.outputs.artifact_id }}
-            archive_sha256: ${{ needs.multiarch-postgres.outputs.archive_sha256 }}
-            index_digest: ${{ needs.multiarch-postgres.outputs.index_digest }}
-          - name: egress-proxy
-            image: ghcr.io/theomegabit/threat-tracker-egress-proxy
-            artifact_id: ${{ needs.multiarch-egress-proxy.outputs.artifact_id }}
-            archive_sha256: ${{ needs.multiarch-egress-proxy.outputs.archive_sha256 }}
-            index_digest: ${{ needs.multiarch-egress-proxy.outputs.index_digest }}
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-
-      - name: Ensure the tag is a release version
-        run: |
-          [[ ${GITHUB_REF_NAME} =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo "tag ${GITHUB_REF_NAME} is not vMAJOR.MINOR.PATCH"; exit 1; }
-
-      - name: Ensure tag points to main
-        run: |
-          git fetch --no-tags origin main
-          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "tag ${GITHUB_REF_NAME} is not on main"; exit 1; }
-
-      - name: Require the scan job's artifact ID
-        env:
-          ARTIFACT_ID: ${{ matrix.artifact_id }}
-        run: '[[ ${ARTIFACT_ID} =~ ^[0-9]+$ ]] || { echo "no artifact ID from the scan job"; exit 1; }'
-
-      - name: Get the scanned archive
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          artifact-ids: ${{ matrix.artifact_id }}
-          path: ${{ runner.temp }}
-
-      - name: Log in to GHCR
-        env:
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GHCR_USER: ${{ github.actor }}
-        run: echo "${GHCR_TOKEN}" | docker login "${REGISTRY}" --username "${GHCR_USER}" --password-stdin
-
-      # No build here: this is the index that multiarch built and scanned.
-      - name: Push the scanned image
-        id: push
-        env:
-          IMAGE: ${{ matrix.image }}
-          SHA256: ${{ matrix.archive_sha256 }}
-          INDEX: ${{ matrix.index_digest }}
-        run: |
-          digest=$(scripts/release-promote.sh "${RUNNER_TEMP}/image.tar" "${SHA256}" "${INDEX}" "${IMAGE}:${GITHUB_REF_NAME}" "${IMAGE}:${GITHUB_SHA}")
-          echo "digest=${digest}" >> "${GITHUB_OUTPUT}"
-
-      - name: Install cosign
-        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-
-      # --recursive signs the index and each platform's image under it.
-      - name: Sign image by digest
-        env:
-          IMAGE: ${{ matrix.image }}
-          DIGEST: ${{ steps.push.outputs.digest }}
-        run: cosign sign --yes --recursive "${IMAGE}@${DIGEST}"

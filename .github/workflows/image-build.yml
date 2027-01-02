@@ -1,5 +1,5 @@
-# Build one published image once for both platforms, scan both, and keep that
-# archive. Called by ci.yml once per image, so each image has its own outputs:
+# Build one image once for both platforms, scan both, and keep that archive.
+# Called by ci.yml once per image, so each image has its own outputs:
 # later jobs download exactly this artifact ID and check these digests.
 name: image-build
 
@@ -65,9 +65,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           outputs: type=oci,dest=${{ runner.temp }}/image.tar
           build-args: |
-            VERSION=${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || github.sha }}
-          provenance: mode=max
-          sbom: true
+            VERSION=${{ github.sha }}
 
       # Taken before anything reads the archive; checked again before upload.
       - name: Record the archive and index digests
