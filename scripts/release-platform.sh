@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Write one platform's image out of a release archive (the multi-platform OCI
-# archive that CI builds and later promotes), for scanning and testing. Nothing
-# is rebuilt: the image config digest must equal the one the index names.
+# Write one platform's image out of the multi-platform OCI archive that CI
+# builds, for scanning and testing. Nothing is rebuilt: the image config digest
+# must equal the one the index names.
 #
 # Usage: release-platform.sh ARCHIVE ARCH OUTPUT REF
 #   writes a `docker load` archive to OUTPUT, tagged REF. Needs skopeo and jq.

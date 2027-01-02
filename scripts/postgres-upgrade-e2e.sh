@@ -73,4 +73,4 @@ sql "insert into t values ('new', 'new')" >/dev/null && [ "$(sql "select 1 from 
 echo 'PASS writes work'
 changed=$(sql "select collname || ' ' || collversion || ' -> ' || pg_collation_actual_version(oid) from pg_collation
                where collversion is distinct from pg_collation_actual_version(oid) order by 1 limit 5")
-echo "collations whose version changed (see docs/releasing.md): ${changed:-none}"
+echo "collations whose version changed (see docs/postgres-upgrades.md): ${changed:-none}"

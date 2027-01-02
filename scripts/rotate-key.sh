@@ -118,12 +118,6 @@ if ! command -v docker >/dev/null 2>&1; then
   exit 1
 fi
 
-# rotate-key starts web again afterwards, so the same rule as unlock applies to
-# published images. Refuse now, before anything is stopped.
-if ! "$repo_root/scripts/check-release.sh"; then
-  printf 'rotate-key: refused. Nothing was changed.\n' >&2
-  exit 1
-fi
 cd "$repo_root"
 if [ -z "${TT_BIND_ADDR:-}" ] || [ -z "${TT_PORT:-}" ]; then
   bind=$("$repo_root/scripts/read-bind.sh")

@@ -1,6 +1,6 @@
-# Build one published image once for both platforms, scan both, and keep that
-# archive. Called by ci.yml once per image, so each image has its own outputs:
-# later jobs download exactly this artifact ID and check these digests.
+# Build one image once for both platforms and scan both. The archive stays on
+# the runner and is never uploaded: a built image must not leave CI, because
+# the repository is public. Called by ci.yml once per image.
 name: image-build
 
 on:
@@ -23,13 +23,6 @@ on:
         description: Set when the Dockerfile runs a command for the target platform
         type: boolean
         default: false
-    outputs:
-      artifact_id:
-        value: ${{ jobs.build.outputs.artifact_id }}
-      archive_sha256:
-        value: ${{ jobs.build.outputs.archive_sha256 }}
-      index_digest:
-        value: ${{ jobs.build.outputs.index_digest }}
 
 permissions:
   contents: read
@@ -39,10 +32,6 @@ jobs:
     name: build-and-scan
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    outputs:
-      artifact_id: ${{ steps.upload.outputs.artifact-id }}
-      archive_sha256: ${{ steps.digests.outputs.sha256 }}
-      index_digest: ${{ steps.digests.outputs.index }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -65,11 +54,9 @@ jobs:
           platforms: linux/amd64,linux/arm64
           outputs: type=oci,dest=${{ runner.temp }}/image.tar
           build-args: |
-            VERSION=${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || github.sha }}
-          provenance: mode=max
-          sbom: true
+            VERSION=${{ github.sha }}
 
-      # Taken before anything reads the archive; checked again before upload.
+      # Taken before anything reads the archive; checked again after the scans.
       - name: Record the archive and index digests
         id: digests
         run: |
@@ -135,13 +122,3 @@ jobs:
           SHA256: ${{ steps.digests.outputs.sha256 }}
           INDEX: ${{ steps.digests.outputs.index }}
         run: scripts/release-verify.sh "${RUNNER_TEMP}/image.tar" "${SHA256}" "${INDEX}"
-
-      - name: Keep the scanned archive
-        id: upload
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: release-${{ inputs.name }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/image.tar
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 7
