@@ -56,7 +56,7 @@ jobs:
           build-args: |
             VERSION=${{ github.sha }}
 
-      # Taken before anything reads the archive; checked again before upload.
+      # Taken before anything reads the archive; checked again after the scans.
       - name: Record the archive and index digests
         id: digests
         run: |

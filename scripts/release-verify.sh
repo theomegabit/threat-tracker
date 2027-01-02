@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Refuse a release archive that is not the one that was scanned. The expected
-# values come from the scan job's outputs, never from the archive itself.
+# values come from the digests recorded before the scans, never from the
+# archive itself.
 #
 # Usage: release-verify.sh ARCHIVE ARCHIVE_SHA256 INDEX_DIGEST
 set -euo pipefail

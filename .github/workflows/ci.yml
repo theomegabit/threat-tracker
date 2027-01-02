@@ -1195,8 +1195,8 @@ jobs:
           if-no-files-found: warn
 
   # Every image is built once for both platforms on every run and scanned
-  # (image-build.yml). The checks below use that exact archive; nothing is
-  # rebuilt after the scan.
+  # (image-build.yml). Nothing is uploaded: the archive stays on the build
+  # runner and is checked there.
   multiarch-app:
     name: multiarch-app
     uses: ./.github/workflows/image-build.yml
